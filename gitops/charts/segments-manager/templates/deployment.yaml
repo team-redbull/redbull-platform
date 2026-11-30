@@ -63,11 +63,11 @@ spec:
                 configMapKeyRef:
                   name: {{ include "segments-manager.fullname" . }}
                   key: MONGODB_DB_NAME
-            - name: MONGODB_COLLECTION
+            - name: MONGODB_LAYER3_COLLECTION
               valueFrom:
                 configMapKeyRef:
                   name: {{ include "segments-manager.fullname" . }}
-                  key: MONGODB_COLLECTION
+                  key: MONGODB_LAYER3_COLLECTION
             - name: MONGODB_LAYER2_COLLECTION
               valueFrom:
                 configMapKeyRef:

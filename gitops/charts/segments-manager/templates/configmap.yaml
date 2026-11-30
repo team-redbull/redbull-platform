@@ -20,6 +20,6 @@ data:
   SERVER_PORT: {{ .Values.config.serverPort | quote }}
 
   MONGODB_DB_NAME: {{ .Values.mongodb.dbName | quote }}
-  MONGODB_COLLECTION: {{ required "mongodb.layer3Collection is required" .Values.mongodb.layer3Collection | quote }}
+  MONGODB_LAYER3_COLLECTION: {{ required "mongodb.layer3Collection is required" .Values.mongodb.layer3Collection | quote }}
   MONGODB_LAYER2_COLLECTION: {{ required "mongodb.layer2Collection is required" .Values.mongodb.layer2Collection | quote }}
 
