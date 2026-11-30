@@ -11,12 +11,15 @@ metadata:
 {{- if not .Values.siteNetworks }}
 {{- fail "siteNetworks is empty. Set it in this environment's Argo CD Application values (or --set-json for a standalone install); it is merged in ahead of this chart's values.yaml, which is empty on purpose. Define it once per environment so nothing can disagree about the site list." }}
 {{- end }}
+{{- if hasKey .Values.mongodb "collection" }}
+{{- fail "mongodb.collection was renamed to mongodb.layer3Collection — rename the key in your values (the value is unchanged)." }}
+{{- end }}
 data:
   SITE_NETWORKS: {{ .Values.siteNetworks | toJson | quote }}
 
   SERVER_PORT: {{ .Values.config.serverPort | quote }}
 
   MONGODB_DB_NAME: {{ .Values.mongodb.dbName | quote }}
-  MONGODB_COLLECTION: {{ .Values.mongodb.collection | quote }}
+  MONGODB_COLLECTION: {{ required "mongodb.layer3Collection is required" .Values.mongodb.layer3Collection | quote }}
   MONGODB_LAYER2_COLLECTION: {{ required "mongodb.layer2Collection is required" .Values.mongodb.layer2Collection | quote }}
 

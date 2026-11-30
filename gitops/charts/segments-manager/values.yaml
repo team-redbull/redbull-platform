@@ -26,9 +26,11 @@ config:
 mongodb:
   url: "mongodb://segments_manager:segments-manager-mongo-pw@segments-mongodb.segments-manager.svc.cluster.local:27017/segments_manager?authSource=segments_manager"
   dbName: "segments_manager"
-  collection: "segments"
+  # Layer 3 segments (VLAN / EPG / CIDR). Was `collection` — renamed so the two
+  # collection names read as a pair; the old key now fails the render.
+  layer3Collection: "segments"
   # Layer 2 entries (storage systems + their VLAN/subnet pairs) live in their own
-  # collection — never in `collection` above.
+  # collection — never in `layer3Collection` above.
   layer2Collection: "layer2_segments"
 auth:
   existingSecret: "segments-manager-api-token"
