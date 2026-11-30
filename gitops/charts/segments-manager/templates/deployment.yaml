@@ -73,6 +73,10 @@ spec:
                 configMapKeyRef:
                   name: {{ include "segments-manager.fullname" . }}
                   key: MONGODB_LAYER2_COLLECTION
+            # Served as the OpenAPI info.version and in /api/health, so a client
+            # can tell which build a schema came from.
+            - name: APP_VERSION
+              value: {{ .Values.image.tag | quote }}
             - name: MONGODB_URL
               valueFrom:
                 secretKeyRef:
