@@ -1,0 +1,146 @@
+{{- /* Weekly ACI leaf-port map of the Dell servers (tools.collect_aci, ADR-0073). Not a collector. The platform repo's values.yaml may lack `aci` or some keys: a key that may be false or 0 is read with hasKey, the rest with `default`. */}}
+{{- $aci := .Values.aci | default dict }}
+{{- if $aci.enabled }}
+{{- $c := .Values.collectors | default dict }}
+{{- $_ := required "aci.bcsUrl is required when aci.enabled (an https:// URL of the BCS API)." $aci.bcsUrl }}
+{{- if not $aci.existingSecret }}
+{{- $_ := required "aci.bcsAccounts is required when aci.enabled and aci.existingSecret is unset." $aci.bcsAccounts }}
+{{- end }}
+{{- $_ := required "aci.idracUsername is required when aci.enabled." $aci.idracUsername }}
+{{- $_ := required "aci.idracPassword is required when aci.enabled." $aci.idracPassword }}
+{{- $deadline := ternary $aci.activeDeadlineSeconds 43200 (hasKey $aci "activeDeadlineSeconds") | int }}
+{{- $budget := ternary $aci.lookupBudgetSeconds 36000 (hasKey $aci "lookupBudgetSeconds") | int }}
+{{- if gt $budget (sub $deadline 3600) }}
+{{- fail (printf "aci.lookupBudgetSeconds (%d) must be at most activeDeadlineSeconds - 3600 (%d): it counts from the start of the run, and the interface lookups and writes run after it." $budget (sub $deadline 3600)) }}
+{{- end }}
+{{- $fabrics := $aci.siteFabricMap | default dict }}
+{{- $pairs := list }}
+{{- range $site := keys $fabrics | sortAlpha }}
+{{- $pairs = append $pairs (printf "%s=%v" $site (get $fabrics $site)) }}
+{{- end }}
+{{- $res := mergeOverwrite (dict "requests" (dict "cpu" "100m" "memory" "256Mi") "limits" (dict "memory" "1Gi")) (deepCopy ($aci.resources | default dict)) }}
+{{- $caCM := ternary (printf "%s-aci-bcs-ca" .Release.Name) "" (not (empty $aci.bcsCaPem)) }}
+{{- $idracCM := ternary (printf "%s-aci-idrac-ca" .Release.Name) "" (not (empty $aci.idracCaPem)) }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-aci-map
+  labels:
+    server-scan.io/triggerable: "true"
+    app.kubernetes.io/name: {{ .Release.Name }}-aci-map
+    app.kubernetes.io/component: maintenance
+    app.kubernetes.io/part-of: server-scan
+  annotations:
+    # The Jobs page's "Run without cache" appends exactly these (ADR-0073).
+    server-scan.io/no-cache-args: "--purge-mac-cache --purge-interface-cache"
+    server-scan.io/trigger-warning: "A cold run uses the BCS rate limit for hours; the weekly run retries anyway."
+spec:
+  schedule: {{ $aci.schedule | default "17 1 * * 1" | quote }}
+  {{- with $c.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  suspend: {{ $aci.suspend | default false }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: {{ ternary $aci.jobTtlSeconds 604800 (hasKey $aci "jobTtlSeconds") }}
+      backoffLimit: {{ ternary $aci.backoffLimit 0 (hasKey $aci "backoffLimit") }}
+      activeDeadlineSeconds: {{ $deadline }}
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: aci-map
+              image: {{ include "serverScan.apiImage" . | quote }}
+              imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+              command: ["python3", "-m", "tools.collect_aci"]
+              env:
+                - name: INVENTORY_ENVIRONMENT
+                  value: production
+                # No login here, so no AD settings or session secret in this pod.
+                - name: INVENTORY_AUTH_ENABLED
+                  value: "false"
+                {{- if $aci.logLevel }}
+                - name: INVENTORY_LOG_LEVEL
+                  value: {{ $aci.logLevel | quote }}
+                {{- end }}
+                - name: INVENTORY_ACI_BCS_URL
+                  value: {{ $aci.bcsUrl | quote }}
+                - name: INVENTORY_ACI_BCS_VERIFY_TLS
+                  value: {{ ternary $aci.bcsVerifyTls false (hasKey $aci "bcsVerifyTls") | quote }}
+                {{- if $caCM }}
+                - name: INVENTORY_ACI_BCS_CA_BUNDLE
+                  value: /etc/aci-bcs-ca/ca.pem
+                {{- end }}
+                - name: INVENTORY_ACI_SITE_FABRIC_MAP
+                  value: {{ join "," $pairs | quote }}
+                - name: INVENTORY_ACI_EXCLUDE_SERVERS
+                  value: {{ join "," ($aci.excludeServers | default list) | quote }}
+                - name: INVENTORY_ACI_MAC_FIXUPS
+                  value: {{ toJson ($aci.macFixups | default dict) | quote }}
+                - name: INVENTORY_ACI_IDRAC_CONCURRENCY
+                  value: {{ ternary $aci.idracConcurrency 16 (hasKey $aci "idracConcurrency") | quote }}
+                - name: INVENTORY_ACI_INTERFACE_CACHE_DAYS
+                  value: {{ ternary $aci.interfaceCacheDays 1 (hasKey $aci "interfaceCacheDays") | quote }}
+                - name: INVENTORY_ACI_MAC_CACHE_DAYS
+                  value: {{ ternary $aci.macCacheDays 90 (hasKey $aci "macCacheDays") | quote }}
+                - name: INVENTORY_ACI_LOOKUP_BUDGET_SECONDS
+                  value: {{ $budget | quote }}
+                - name: INVENTORY_ACI_IDRAC_PORT
+                  value: {{ ternary $aci.idracPort 443 (hasKey $aci "idracPort") | quote }}
+                - name: INVENTORY_ACI_IDRAC_VERIFY_TLS
+                  value: {{ ternary $aci.idracVerifyTls false (hasKey $aci "idracVerifyTls") | quote }}
+                {{- if $idracCM }}
+                - name: INVENTORY_REDFISH_CA_BUNDLE
+                  value: /etc/aci-idrac-ca/ca.pem
+                {{- end }}
+                {{- include "serverScan.dbEnv" . | nindent 16 }}
+              envFrom:
+                - configMapRef:
+                    name: {{ .Release.Name }}-api-config
+                {{- with $aci.existingSecret }}
+                - secretRef:
+                    name: {{ . }}
+                {{- end }}
+                - secretRef:
+                    name: {{ .Release.Name }}-aci-credentials
+              resources:
+                {{- toYaml $res | nindent 16 }}
+              {{- if or $caCM $idracCM }}
+              volumeMounts:
+                {{- if $caCM }}
+                - name: aci-bcs-ca
+                  mountPath: /etc/aci-bcs-ca
+                  readOnly: true
+                {{- end }}
+                {{- if $idracCM }}
+                - name: aci-idrac-ca
+                  mountPath: /etc/aci-idrac-ca
+                  readOnly: true
+                {{- end }}
+              {{- end }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                seccompProfile:
+                  type: RuntimeDefault
+          {{- if or $caCM $idracCM }}
+          volumes:
+            {{- if $caCM }}
+            - name: aci-bcs-ca
+              configMap:
+                name: {{ $caCM }}
+            {{- end }}
+            {{- if $idracCM }}
+            - name: aci-idrac-ca
+              configMap:
+                name: {{ $idracCM }}
+            {{- end }}
+          {{- end }}
+{{- end }}
