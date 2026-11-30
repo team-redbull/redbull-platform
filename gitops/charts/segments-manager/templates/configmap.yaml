@@ -18,4 +18,5 @@ data:
 
   MONGODB_DB_NAME: {{ .Values.mongodb.dbName | quote }}
   MONGODB_COLLECTION: {{ .Values.mongodb.collection | quote }}
+  MONGODB_LAYER2_COLLECTION: {{ required "mongodb.layer2Collection is required" .Values.mongodb.layer2Collection | quote }}
 
