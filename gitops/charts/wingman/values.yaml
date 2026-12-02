@@ -63,19 +63,19 @@ image:
 
   day1:
     repository: ghcr.io/team-redbull/wingman-day1
-    tag: "3.72.0"
+    tag: "3.73.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   day2:
     repository: ghcr.io/team-redbull/wingman-day2
-    tag: "3.72.0"
+    tag: "3.73.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   web:
     repository: ghcr.io/team-redbull/wingman-web
-    tag: "3.72.0"
+    tag: "3.73.0"
     digest: ""
     pullPolicy: IfNotPresent
 
@@ -194,6 +194,15 @@ day1:
   # NodePool that carries it. Shipped empty. Empty, placement and Inventory
   # Management still treat an Agent carrying herzi's label as used.
   excludedAgentLabels: []
+  # Every site's zones (ADR-0072's 2026-12-02 amendment), the naming
+  # convention's az<n>: the architecture's three AZs. Where an MCE's InfraEnvs
+  # are not read (clusterStatus off, or its hub unreadable) the create form
+  # spreads a node type's NodePools over these, plus any other zone the day1
+  # repo shows on the site (its seeds, KV clusters, InfraEnv names), each
+  # NodePool on the convention's <node type>-<zone> InfraEnv, unchecked. A
+  # deployment whose sites have other zones lists them; [] the repo's alone.
+  # With clusterStatus on, the MCE's own InfraEnvs decide and this is not read.
+  defaultZones: [az1, az2, az3]
 day2:
   cacheTtlSeconds: 15     # GitLab reads, per replica (ADR-0011; at most 60)
 

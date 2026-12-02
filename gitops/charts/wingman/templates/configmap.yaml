@@ -61,6 +61,10 @@ data:
   # Agent label keys every agent NodePool excludes (ADR-0065); empty for values
   # kept from a release before it.
   DAY1_EXCLUDED_AGENT_LABELS: {{ join "," (.Values.day1.excludedAgentLabels | default list) | quote }}
+  # Every site's zones where an MCE is not read (ADR-0072, 2026-12-02): the
+  # architecture's three AZs for values kept from a release before it; [] the
+  # day1 repo's zones alone.
+  DAY1_DEFAULT_ZONES: {{ if kindIs "slice" .Values.day1.defaultZones }}{{ join "," .Values.day1.defaultZones | quote }}{{ else }}"az1,az2,az3"{{ end }}
   DAY2_SERVICE_URL: "http://wingman-day2:8002"
 
   # ── day2 ─────────────────────────────────────────────────────────────────────
