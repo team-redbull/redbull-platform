@@ -65,6 +65,9 @@ data:
   # architecture's three AZs for values kept from a release before it; [] the
   # day1 repo's zones alone.
   DAY1_DEFAULT_ZONES: {{ if kindIs "slice" .Values.day1.defaultZones }}{{ join "," .Values.day1.defaultZones | quote }}{{ else }}"az1,az2,az3"{{ end }}
+  # A node type off the naming convention split by zone label (ADR-0073). Off
+  # for values kept from a release before it.
+  DAY1_ZONE_LABEL_SPLIT: {{ if and .Values.day1.zoneLabelSplit .Values.day1.zoneLabelSplit.enabled }}"true"{{ else }}"false"{{ end }}
   DAY2_SERVICE_URL: "http://wingman-day2:8002"
 
   # ── day2 ─────────────────────────────────────────────────────────────────────

@@ -63,19 +63,19 @@ image:
 
   day1:
     repository: ghcr.io/team-redbull/wingman-day1
-    tag: "3.73.0"
+    tag: "3.74.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   day2:
     repository: ghcr.io/team-redbull/wingman-day2
-    tag: "3.73.0"
+    tag: "3.74.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   web:
     repository: ghcr.io/team-redbull/wingman-web
-    tag: "3.73.0"
+    tag: "3.74.0"
     digest: ""
     pullPolicy: IfNotPresent
 
@@ -203,6 +203,19 @@ day1:
   # deployment whose sites have other zones lists them; [] the repo's alone.
   # With clusterStatus on, the MCE's own InfraEnvs decide and this is not read.
   defaultZones: [az1, az2, az3]
+  # A node type off the naming convention split by zone label (ADR-0073). Off by
+  # default, the air-gap included. On, with clusterStatus: an InfraEnv named per
+  # hardware type (no zone in its name, hp-gen11-site1-64c) is a node type whose
+  # zones are the topology.kubernetes.io/zone values its Agents carry: one
+  # NodePool per zone on that InfraEnv, selecting its zone's Agents
+  # (matchAgentLabels) and named <InfraEnv>-<zone>[-<suffix>]. Needs the
+  # hostedclusters-setup chart patch 0003 and the specs-project template lines
+  # (docs/upgrade/3.73-to-3.74.md). herzi refuses such a NodePool's selector
+  # today ("selector must be only the InfraEnv label") and does not count its
+  # demand: keep it off where herzi refills the pools until herzi accepts the
+  # zone label. Off, or without clusterStatus: such an InfraEnv is one NodePool.
+  zoneLabelSplit:
+    enabled: false
 day2:
   cacheTtlSeconds: 15     # GitLab reads, per replica (ADR-0011; at most 60)
 

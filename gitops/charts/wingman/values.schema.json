@@ -146,6 +146,16 @@
           },
           "additionalProperties": false
         },
+        "zoneLabelSplit": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Split an InfraEnv off the naming convention by its Agents' topology.kubernetes.io/zone labels, one NodePool per zone (ADR-0073); needs clusterStatus, hostedclusters-setup patch 0003 and a herzi that accepts the zone label. Off by default."
+            }
+          },
+          "additionalProperties": false
+        },
         "serverScanRefresh": {
           "description": "Deprecated: removed in 3.52.1 and ignored; delete it (docs/upgrade/3.52.0-to-3.52.1.md): Fetch now, in the removed Server Scan area"
         },
