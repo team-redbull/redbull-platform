@@ -63,19 +63,19 @@ image:
 
   day1:
     repository: ghcr.io/team-redbull/wingman-day1
-    tag: "3.75.0"
+    tag: "3.75.1"
     digest: ""
     pullPolicy: IfNotPresent
 
   day2:
     repository: ghcr.io/team-redbull/wingman-day2
-    tag: "3.75.0"
+    tag: "3.75.1"
     digest: ""
     pullPolicy: IfNotPresent
 
   web:
     repository: ghcr.io/team-redbull/wingman-web
-    tag: "3.75.0"
+    tag: "3.75.1"
     digest: ""
     pullPolicy: IfNotPresent
 
@@ -184,15 +184,15 @@ day1:
   # (segmentsManager.uiUrl and serverScan.uiUrl, else their url). A values file
   # that still sets them is accepted and ignored (docs/upgrade/3.52.0-to-3.52.1.md).
   # Agent label keys every agent NodePool excludes (ADR-0065): herzi's label for
-  # used Agents, ["redbull.io/ever-installed"] and nothing else (herzi's plan
-  # accepts that one DoesNotExist). Each new cluster's nodepools get
-  # excludeAgentLabels (a DoesNotExist each); an existing cluster takes them
-  # through its own merge request. Set it only once herzi's release that
-  # accepts the exclusion runs on every MCE, with the hostedclusters-setup
+  # used Agents, ["redbull.io/claimed"] and nothing else (herzi's main since
+  # 668a1ee accepts that one DoesNotExist beside the InfraEnv label). Each new
+  # cluster's nodepools get excludeAgentLabels (a DoesNotExist each); an
+  # existing cluster takes them through its own merge request. Set it where
+  # herzi 668a1ee or later runs on every MCE, with the hostedclusters-setup
   # chart change (patch 0002) and the specs-project template lines
-  # (docs/upgrade/3.54-to-3.55.md step 6): herzi's main blocks the pool of any
-  # NodePool that carries it. Shipped empty. Empty, placement and Inventory
-  # Management still treat an Agent carrying herzi's label as used.
+  # (docs/upgrade/3.75.0-to-3.75.1.md): a create is refused while the template does
+  # not write it. Shipped empty. Empty, placement and Inventory Management
+  # still treat an Agent carrying herzi's label as used.
   excludedAgentLabels: []
   # Every site's zones (ADR-0072's 2026-12-02 amendment), the naming
   # convention's az<n>: the architecture's three AZs. Where an MCE's InfraEnvs
