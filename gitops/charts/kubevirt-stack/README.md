@@ -57,7 +57,10 @@ Every version change goes through `upstream.yaml`, never through `files/`.
    no longer knows.
 4. The console plugin follows the **OpenShift console**, not KubeVirt. When the cluster
    moves to OCP 4.N, set `consolePlugin.image.tag` to the newest `v4.N.x` and
-   `consolePlugin.register.image.tag` to `4.N`.
+   `consolePlugin.register.image.tag` to `4.N`. Take `consolePlugin.proxy.image.tag` from
+   the same HCO release, unless `values.yaml` says why not (it does for v0.0.14), and after
+   the sync read the proxy's log: a TLS error there breaks every VM list in the console,
+   while the plugin itself still loads.
 5. Render and dry-run against a real cluster (repo CLAUDE.md, "Verifying a chart"):
    ```bash
    helm template kubevirt-stack gitops/charts/kubevirt-stack -n openshift-cnv \
@@ -156,6 +159,11 @@ both are handled:
   `infra.nodePlacement: {}` (no constraint), as HCO does when it finds no control-plane node.
 
 CDI, network-addons, SSP and the plugin have no such rule.
+
+Rehearsed on a lab cluster (KubeVirt v1.9.1): with `controlPlaneNodes: false` and the only
+control-plane node cordoned, every Deployment pod in `openshift-cnv` was restarted. All of
+them came back on workers, none Pending, every settings object stayed Available, and a VM
+started on a worker. A real hosted cluster has not been tried yet.
 
 On such a cluster:
 - set `controlPlaneNodes: false`, plus `kubevirt.spec.infra.replicas: 1` if it has fewer
