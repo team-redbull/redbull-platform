@@ -87,20 +87,32 @@ overrides:
       # The operators inject their CA into these at runtime.
       - group: admissionregistration.k8s.io
         kind: ValidatingWebhookConfiguration
-        jqPathExpressions: [.webhooks[]?.clientConfig.caBundle]
+        jqPathExpressions:
+        - '.webhooks[]?.clientConfig.caBundle'
       - group: admissionregistration.k8s.io
         kind: MutatingWebhookConfiguration
-        jqPathExpressions: [.webhooks[]?.clientConfig.caBundle]
+        jqPathExpressions:
+        - '.webhooks[]?.clientConfig.caBundle'
       - group: apiextensions.k8s.io
         kind: CustomResourceDefinition
-        jqPathExpressions: [.spec.conversion.webhook?.clientConfig?.caBundle]
+        jqPathExpressions:
+        - '.spec.conversion.webhook?.clientConfig?.caBundle'
+      # network-addons' CRD file sets preserveUnknownFields: false, the default, which the
+      # API server never returns: without this the app is OutOfSync for ever.
+      - group: apiextensions.k8s.io
+        kind: CustomResourceDefinition
+        name: networkaddonsconfigs.networkaddonsoperator.network.kubevirt.io
+        jsonPointers:
+        - /spec/preserveUnknownFields
       # Written by the console: per-user settings and the Settings pages' feature switches.
       - kind: ConfigMap
         name: kubevirt-user-settings
-        jsonPointers: [/data]
+        jsonPointers:
+        - /data
       - kind: ConfigMap
         name: kubevirt-ui-features
-        jsonPointers: [/data]
+        jsonPointers:
+        - /data
 ```
 
 Values the cluster must supply:
