@@ -104,6 +104,13 @@ overrides:
         name: networkaddonsconfigs.networkaddonsoperator.network.kubevirt.io
         jsonPointers:
         - /spec/preserveUnknownFields
+      # cdi-operator removes the deprecated v1alpha1 version from its own CRD after install;
+      # without this, selfHeal puts it back and the two fight for ever.
+      - group: apiextensions.k8s.io
+        kind: CustomResourceDefinition
+        name: cdis.cdi.kubevirt.io
+        jsonPointers:
+        - /spec/versions
       # Written by the console: per-user settings and the Settings pages' feature switches.
       - kind: ConfigMap
         name: kubevirt-user-settings
