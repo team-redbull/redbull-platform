@@ -42,7 +42,7 @@ quay.io/kubevirt/kubevirt-template-validator:v0.27.0
 quay.io/kubevirt/ssp-operator:v0.27.0
 
 # this chart's own templates (values.yaml)
-quay.io/kubevirt-ui/kubevirt-apiserver-proxy:v0.0.14
+quay.io/kubevirt-ui/kubevirt-apiserver-proxy:v0.0.13
 quay.io/kubevirt-ui/kubevirt-plugin:v4.22.1
 quay.io/kubevirt/virt-artifacts-server:1.19.1
 quay.io/kubevirt/virtio-container-disk:v1.9.1
