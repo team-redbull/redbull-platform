@@ -1,0 +1,67 @@
+{{- /*
+The operators' settings objects: what HyperConverged used to render from its own spec.
+Each spec comes from values verbatim; the only computed part is KubeVirt's infra
+placement on workers-only clusters (values.yaml, controlPlaneNodes).
+*/ -}}
+{{- $ns := include "kvstack.namespace" . }}
+{{- $kv := deepCopy .Values.kubevirt.spec }}
+{{- if not .Values.controlPlaneNodes }}
+{{- $infra := $kv.infra | default dict }}
+{{- if not (hasKey $infra "nodePlacement") }}
+{{- $_ := set $infra "nodePlacement" dict }}
+{{- end }}
+{{- $_ := set $kv "infra" $infra }}
+{{- end }}
+apiVersion: kubevirt.io/v1
+kind: KubeVirt
+metadata:
+  name: {{ .Values.kubevirt.name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+  annotations:
+    {{- include "kvstack.crAnnotations" . | nindent 4 }}
+spec:
+  {{- toYaml $kv | nindent 2 }}
+{{- if .Values.components.cdi.enabled }}
+---
+apiVersion: cdi.kubevirt.io/v1beta1
+kind: CDI
+metadata:
+  name: {{ .Values.cdi.name }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+  annotations:
+    {{- include "kvstack.crAnnotations" . | nindent 4 }}
+    # This object, not the CDIConfig, is the source of CDI's configuration.
+    cdi.kubevirt.io/configAuthority: ""
+spec:
+  {{- toYaml .Values.cdi.spec | nindent 2 }}
+{{- end }}
+{{- if .Values.components.networkAddons.enabled }}
+---
+apiVersion: networkaddonsoperator.network.kubevirt.io/v1
+kind: NetworkAddonsConfig
+metadata:
+  name: cluster
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+  annotations:
+    {{- include "kvstack.crAnnotations" . | nindent 4 }}
+spec:
+  {{- toYaml .Values.networkAddons.spec | nindent 2 }}
+{{- end }}
+{{- if .Values.components.ssp.enabled }}
+---
+apiVersion: ssp.kubevirt.io/v1beta3
+kind: SSP
+metadata:
+  name: {{ .Values.ssp.name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+  annotations:
+    {{- include "kvstack.crAnnotations" . | nindent 4 }}
+spec:
+  {{- toYaml .Values.ssp.spec | nindent 2 }}
+{{- end }}

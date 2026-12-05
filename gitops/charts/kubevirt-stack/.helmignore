@@ -1,0 +1,7 @@
+# Tooling and docs, not chart content.
+vendor.py
+upstream.yaml
+# (matches by base name anywhere, hence templates/vendored.yaml, not upstream.yaml)
+README.md
+files/upstream/IMAGES.txt
+__pycache__/

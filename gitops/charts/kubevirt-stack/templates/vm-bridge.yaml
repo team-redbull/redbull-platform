@@ -1,0 +1,60 @@
+{{- if .Values.vmBridge.enabled }}
+# REQUIRES the kubernetes-nmstate operator + an `NMState` CR. Neither is installed by
+# this chart or by the bootstrap Helmfile — without them this object is applied and
+# then never reconciled onto the nodes. See values.yaml for the full rationale behind
+# every field below.
+apiVersion: nmstate.io/v1
+kind: NodeNetworkConfigurationPolicy
+metadata:
+  name: {{ .Values.vmBridge.name }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+  annotations:
+    # LAST wave, deliberately. SkipDryRunOnMissingResource only skips the dry run —
+    # if the nmstate.io CRD is genuinely absent, the real apply still fails. Putting
+    # this last means a missing kubernetes-nmstate operator fails only the tail of the
+    # sync, after the operators and their settings objects have all landed.
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  nodeSelector:
+    {{- toYaml .Values.vmBridge.nodeSelector | nindent 4 }}
+  maxUnavailable: {{ .Values.vmBridge.maxUnavailable }}
+  desiredState:
+    interfaces:
+      - name: {{ .Values.vmBridge.bridgeName }}
+        description: VLAN trunk bridge for KubeVirt VMs
+        type: linux-bridge
+        state: up
+        mtu: {{ .Values.vmBridge.mtu }}
+        {{- with .Values.vmBridge.copyMacFrom }}
+        copy-mac-from: {{ . | quote }}
+        {{- end }}
+        # The bridge itself carries no address: it is a pure L2 trunk for VM veths, and
+        # the node reaches the network over its own uplink. Leaving DHCP/autoconf on
+        # would have every node race for a lease on the VM network.
+        ipv4:
+          enabled: false
+        ipv6:
+          enabled: false
+        bridge:
+          options:
+            stp:
+              enabled: {{ .Values.vmBridge.stp }}
+            multicast-snooping: {{ .Values.vmBridge.multicastSnooping }}
+          port:
+            {{- $vlan := .Values.vmBridge.vlan }}
+            {{- range .Values.vmBridge.ports }}
+            - name: {{ . | quote }}
+              {{- if $vlan.enabled }}
+              vlan:
+                mode: trunk
+                enable-native: {{ $vlan.enableNative }}
+                {{- if $vlan.enableNative }}
+                tag: {{ $vlan.nativeTag }}
+                {{- end }}
+                trunk-tags:
+                  {{- toYaml $vlan.trunkTags | nindent 18 }}
+              {{- end }}
+            {{- end }}
+{{- end }}

@@ -1,0 +1,174 @@
+# kubevirt-stack
+
+Upstream KubeVirt and its add-ons from one chart, for clusters that may not run OpenShift
+Virtualization (CNV) or its HyperConverged operator (HCO). It installs what CNV runs, from
+the same open-source projects, without OLM:
+
+| Component | Upstream | What it gives |
+|---|---|---|
+| KubeVirt | `kubevirt/kubevirt` | VMs, live migration, snapshots, export, hot-plug |
+| CDI | `kubevirt/containerized-data-importer` | DataVolumes: imports, uploads, clones (root disks, Redfish virtual media) |
+| cluster-network-addons | `kubevirt/cluster-network-addons-operator` | KubeMacPool, Linux bridge CNI + bridge-marker, IPAM controller |
+| SSP | `kubevirt/ssp-operator` | common VM templates in `openshift`, the template validator |
+| console plugin | `kubevirt-ui/kubevirt-plugin` + `kubevirt-apiserver-proxy` | the console's Virtualization section |
+| virtctl download | HCO's `virt-artifacts-server` image (only the file server) | virtctl in the console's Command line tools page |
+
+Pinned versions are in [`upstream.yaml`](upstream.yaml) and [`values.yaml`](values.yaml);
+every image the chart can pull is in [`files/upstream/IMAGES.txt`](files/upstream/IMAGES.txt).
+
+## Layout
+
+- `upstream.yaml`: the pins. Per component: repo, release tag, asset names and sha256, and
+  the few edits made to the upstream text (each one with its reason).
+- `files/upstream/`: each project's own release manifests (operators, RBAC, CRDs), written by
+  `vendor.py` and **never edited by hand**. Kept byte-for-byte apart from the declared edits,
+  so `git diff files/` after an upgrade shows exactly what upstream changed.
+- `templates/`: everything HCO used to create on top. `settings.yaml` holds the four
+  operators' settings objects (KubeVirt, CDI, NetworkAddonsConfig, SSP), whose specs are
+  plain values. The other templates are the console plugin and its registration Job, the
+  virtctl download, the health metric rule, boot-image RBAC, virtio-win and the VM bridge NNCP.
+
+Everything lands in namespace **`openshift-cnv`** under the names CNV uses
+(`kubevirt-kubevirt-hyperconverged`, `ssp-kubevirt-hyperconverged`, ...), and the render
+fails for any other namespace. The console plugin finds its namespace and objects by those
+fixed names.
+
+## Upgrading
+
+Every version change goes through `upstream.yaml`, never through `files/`.
+
+1. Choose the set. KubeVirt supports one minor at a time (N-1 to N, no skipping). For a
+   matching CDI / network-addons / SSP set, use the versions that upstream HCO's release of
+   the same KubeVirt minor ships (`deploy/images.env` in `kubevirt/hyperconverged-cluster-operator`).
+   It is the combination upstream tests together.
+2. Change the `version`s in `upstream.yaml`, then:
+   ```bash
+   cd gitops/charts/kubevirt-stack
+   ./vendor.py --update-sums   # records the new assets' sha256, then vendors
+   git diff --stat files/      # read what upstream changed
+   ```
+   If an edit no longer matches, `vendor.py` stops and names it. Update the edit's `old`
+   lines from the new upstream text; never drop an edit to make it pass. The edits and
+   their reasons are in `upstream.yaml`.
+3. In `values.yaml`, bump the images that follow KubeVirt (`virtioWin.image`,
+   `virtctlDownload.image` to the HCO release of the same KubeVirt). Re-check
+   `kubevirt.spec.configuration.developerConfiguration.featureGates` against upstream's
+   `pkg/virt-config/featuregate/{active,inactive}.go`, because KubeVirt rejects gates it
+   no longer knows.
+4. The console plugin follows the **OpenShift console**, not KubeVirt. When the cluster
+   moves to OCP 4.N, set `consolePlugin.image.tag` to the newest `v4.N.x` and
+   `consolePlugin.register.image.tag` to `4.N`.
+5. Render and dry-run against a real cluster (repo CLAUDE.md, "Verifying a chart"):
+   ```bash
+   helm template kubevirt-stack gitops/charts/kubevirt-stack -n openshift-cnv \
+     --set virtctlDownload.ingressDomain=<apps domain> | oc apply --dry-run=server -f -
+   ```
+6. Air-gapped: add `files/upstream/IMAGES.txt` to the mirror's `additionalImages`. The
+   operators reference images by tag, so the mirror needs a tag-based mirror set
+   (ImageTagMirrorSet), not only a digest one.
+
+`./vendor.py --check` re-vendors into a temp dir and fails if `files/upstream/` differs.
+It is the check for a hand edit that slipped into `files/`.
+
+## Installing it with Argo CD
+
+`gitops/services/kubevirt-stack/app.yaml` needs these settings:
+
+```yaml
+namespace: openshift-cnv
+overrides:
+  spec:
+    syncPolicy:
+      syncOptions:
+        # Big CRDs, and fields shared with the operators: apply server-side.
+        - ServerSideApply=true
+        - RespectIgnoreDifferences=true
+    ignoreDifferences:
+      # The operators inject their CA into these at runtime.
+      - group: admissionregistration.k8s.io
+        kind: ValidatingWebhookConfiguration
+        jqPathExpressions: [.webhooks[]?.clientConfig.caBundle]
+      - group: admissionregistration.k8s.io
+        kind: MutatingWebhookConfiguration
+        jqPathExpressions: [.webhooks[]?.clientConfig.caBundle]
+      - group: apiextensions.k8s.io
+        kind: CustomResourceDefinition
+        jqPathExpressions: [.spec.conversion.webhook?.clientConfig?.caBundle]
+      # Written by the console: per-user settings and the Settings pages' feature switches.
+      - kind: ConfigMap
+        name: kubevirt-user-settings
+        jsonPointers: [/data]
+      - kind: ConfigMap
+        name: kubevirt-ui-features
+        jsonPointers: [/data]
+```
+
+Values the cluster must supply:
+
+- `virtctlDownload.ingressDomain`: the cluster's apps domain. It is required when the
+  download is on, because Argo renders with `helm template` and cannot look it up.
+- `controlPlaneNodes: false` on clusters with no control-plane nodes (below).
+- `vmBridge.enabled: false` where kubernetes-nmstate is missing or there is no dedicated VM NIC.
+
+Sync order inside the app: wave 0 is the vendored operators and CRDs (Argo waits for their
+Deployments to be healthy). Wave 1 is the four settings objects. Wave 2 is the VM bridge. The
+console registration Job runs PostSync. Nothing in the chart depends on another app.
+
+### Outside the chart
+
+- Namespace `openshift-cnv` with labels `openshift.io/cluster-monitoring: "true"` (the
+  platform Prometheus scrapes the operators and loads their alert rules) and
+  `pod-security.kubernetes.io/enforce: privileged` (virt-handler and the CNI pods).
+- Namespace `openshift-virtualization-os-images`. The plugin uses `openshift-cnv` only
+  when that project is visible to the user (values.yaml, `osImages`).
+- Where Argo CD is not cluster-admin: the operators' ClusterRoles need `escalate`/`bind`,
+  and the app must be allowed the new API groups (charts/argocd-rbac).
+
+## Clusters with workers only (hosted clusters)
+
+A hosted cluster's control plane runs as pods on the MCE cluster, so the cluster itself
+has worker nodes only. Upstream KubeVirt assumes control-plane nodes in two places, and
+both are handled:
+
+- **virt-operator**: its Deployment *requires* a control-plane node. The vendoring edit
+  keeps only the *preference*, for every cluster (`upstream.yaml`).
+- **virt-api and virt-controller**: virt-operator places them on control-plane nodes unless
+  `KubeVirt.spec.infra.nodePlacement` is set. `controlPlaneNodes: false` renders
+  `infra.nodePlacement: {}` (no constraint), as HCO does when it finds no control-plane node.
+
+CDI, network-addons, SSP and the plugin have no such rule.
+
+On such a cluster:
+- set `controlPlaneNodes: false`, plus `kubevirt.spec.infra.replicas: 1` if it has fewer
+  than two workers;
+- KubeVirt's control pods share the workers with the VMs (about six small pods). To keep
+  them off VM workers, label a few workers and set `kubevirt.spec.infra.nodePlacement`;
+- the workers must expose `/dev/kvm`. If they are VMs themselves, nested virtualization
+  must be on, or VMs need `useEmulation` and run very slowly;
+- the plugin uses the hosted cluster's own console, which hosted clusters run as usual.
+
+## Not the same as OpenShift Virtualization
+
+- **Console**: Virtualization > Overview > Settings > Cluster edits the HyperConverged object
+  and does not work. The version and update-channel fields are blank, and the Quotas page
+  is hidden. VM pages, templates, boot volumes, migrations and the console work.
+- **Windows drivers ISO download**: the plugin still attaches the virtio-win container disk
+  to new Windows VMs, but there is no `virtio-win.iso` download link. Only Red Hat's build of
+  the artifacts server serves that file.
+- **nginx TLS curves**: the plugin's nginx config omits CNV's `ssl_ecdh_curve` line (the
+  post-quantum hybrid groups), because the upstream image's OpenSSL may not know them, and
+  an unknown curve stops nginx. Its default curves apply.
+- **Not installed**: the migration operator (storage-migration pages), application-aware
+  quota, the hostpath provisioner, HCO's own alert rules, and CNV's auto-tuning.
+- **Static**: HCO followed the cluster's TLS profile, node placement and replica counts.
+  Here they are values (`*.tlsSecurityProfile`, `kubevirt.spec.configuration.tlsConfiguration`,
+  `consolePlugin.tls`, `*.infra`).
+- **Lifecycle**: community support only, no FIPS builds. Each KubeVirt minor supports a
+  window of Kubernetes versions. Upgrade KubeVirt before the cluster leaves that window.
+
+## What is taken from HCO
+
+Nothing of HCO runs. From the HCO project the chart borrows: its version matrix, as a
+reference; the console plugin objects, transcribed from its source; the `virt-artifacts-server`
+image (a static file server); the health metric `kubevirt_hyperconverged_operator_health_status`;
+and the `*-kubevirt-hyperconverged` object names the plugin expects.
