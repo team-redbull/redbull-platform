@@ -1,7 +1,8 @@
 {{- /*
 The console's Virtualization section: kubevirt-plugin (static files behind nginx) and
 kubevirt-apiserver-proxy (lets the plugin list VMs across namespaces with the user's own
-token). Transcribed from HyperConverged v1.18.1 and the objects it created on the lab.
+token). Transcribed from HyperConverged v1.18.1 and the objects it created on the lab;
+re-checked against v1.19.1 (no change to these objects).
 TLS comes from the service CA: the serving-cert annotation on each Service mints the
 Secret the Deployment mounts.
 */ -}}

@@ -4,6 +4,6 @@ description: >-
   Upstream KubeVirt with CDI, cluster-network-addons (KubeMacPool, Linux bridge), SSP and the
   OpenShift console plugin, without OpenShift Virtualization or the HyperConverged operator.
 type: application
-version: 0.1.0
+version: 0.2.0
 # KubeVirt's version; the others are pinned in upstream.yaml.
-appVersion: "v1.8.4"
+appVersion: "v1.9.1"

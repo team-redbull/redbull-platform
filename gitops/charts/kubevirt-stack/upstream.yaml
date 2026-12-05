@@ -2,7 +2,7 @@
 # change a `version`, run `./vendor.py --update-sums`, review `git diff files/`, then
 # follow README.md ("Upgrading").
 #
-# Starting set: the combination upstream HyperConverged 1.18.1 builds and tests together
+# Current set: the combination upstream HyperConverged 1.19.1 builds and tests together
 # (its hack/config). Used as a known-good matrix only; nothing of HCO is installed.
 # KubeVirt supports N-1 -> N minor upgrades only; skipping a minor is unsupported.
 #
@@ -22,10 +22,10 @@
 components:
   kubevirt:
     repo: kubevirt/kubevirt
-    version: v1.8.4
+    version: v1.9.1
     assets:
       - name: kubevirt-operator.yaml
-        sha256: d1d8264eec5b802c122bec6c54d8c3b11e119ee2a5c75602aaa8b53ea3857eda
+        sha256: 9ac45a436c49d32e6fc21d542bcb7600b970705297b9e6752f3ef9b0a1d292da
     namespace: kubevirt
     drop:
       - Namespace/kubevirt
@@ -65,10 +65,10 @@ components:
 
   cdi:
     repo: kubevirt/containerized-data-importer
-    version: v1.65.0
+    version: v1.66.1
     assets:
       - name: cdi-operator.yaml
-        sha256: e96d59abdf358c5161cb96adcfdcc6107efc3fb608ec93ade11578c94a222015
+        sha256: c7d92bd1b2ee1a3952a5990000437c08d58109f31c0bd48ab6188ec27a13e224
     namespace: cdi
     drop:
       - Namespace/cdi
@@ -87,21 +87,21 @@ components:
 
   network-addons:
     repo: kubevirt/cluster-network-addons-operator
-    version: v0.102.0
+    version: v0.103.0
     assets:
       # namespace.yaml is NOT vendored: the namespace is owned outside the chart.
       - name: network-addons-config.crd.yaml
         sha256: b44c99543ba1437caa0d29eac78607e9427042e013ef0ef6a520a6a1b78b2283
       - name: operator.yaml
-        sha256: 27f8eeba8c825a54b74b8306800c5020ec80c65c0acdccf5b1b779f040d12a2b
+        sha256: 42192fe1d152343107ef55436c4d3647dcd7eeffbe5c26e45e60bf52117a6b6c
     namespace: cluster-network-addons
 
   ssp:
     repo: kubevirt/ssp-operator
-    version: v0.25.0
+    version: v0.27.0
     assets:
       - name: ssp-operator.yaml
-        sha256: 6877d627fb794a88a9e940e766683dec11ece143cac97c3fc03f78414e619ea1
+        sha256: 8b1a69a77d1da0261b231b2f7a0ab281bfb92459cc7f307f1e2d699aa6bb614e
     namespace: kubevirt
     drop:
       # Its own copy of the kubevirt Namespace, unlabelled.

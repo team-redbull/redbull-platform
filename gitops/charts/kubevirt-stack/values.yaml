@@ -56,7 +56,11 @@ kubevirt:
   # The KubeVirt object's spec, verbatim. Transcribed from OpenShift Virtualization 4.22.18
   # on cluster-qcl8n (what HyperConverged rendered there), with these differences:
   #   - featureGates: no WithHostModelCPU (not a gate KubeVirt 1.8 knows), plus RebootPolicy
-  #     (hosted-cluster-nodes sets rebootPolicy: Terminate, which virt-api refuses without it)
+  #     (hosted-cluster-nodes sets rebootPolicy: Terminate, which virt-api refuses without it).
+  #     KubeVirt 1.9 made ExpandDisks, VMExport, LiveUpdateNADRef, PanicDevices and VideoConfig
+  #     GA (always on), so they are no longer listed. HotplugVolumes is deprecated since 1.9 in
+  #     favour of DeclarativeHotplugVolumes (HCO 1.19's default); it is kept until
+  #     kubevirt-redfish's virtual media is proven on the declarative gate
   #   - no architectureConfiguration: CNV pins Red Hat QEMU machine types (pc-q35-rhel9.8.0);
   #     upstream's default (q35) is right for upstream's virt-launcher
   #   - no smbios / product*: they named the product "OpenShift Virtualization"
@@ -88,14 +92,9 @@ kubevirt:
         featureGates:
           - CPUManager
           - Snapshot
-          - ExpandDisks
           - HostDevices
-          - VMExport
           - KubevirtSeccompProfile
-          - LiveUpdateNADRef
-          - PanicDevices
           - HypervStrictCheck
-          - VideoConfig
           - HotplugVolumes
           - RebootPolicy
       evictionStrategy: LiveMigrate
@@ -241,7 +240,8 @@ ssp:
 # ── Console plugin ───────────────────────────────────────────────────────────────────
 # The Virtualization section of the OpenShift console: kubevirt-ui/kubevirt-plugin
 # (Apache 2.0) plus kubevirt-ui/kubevirt-apiserver-proxy (MIT), wired the way HyperConverged
-# wires them (objects transcribed from its v1.18.1 source and the lab's live objects).
+# wires them (objects transcribed from its v1.18.1 source and the lab's live objects;
+# unchanged in v1.19.1).
 consolePlugin:
   enabled: true
   # Follows the OpenShift CONSOLE version, not KubeVirt's: plugin v4.22.x for OCP 4.22.
@@ -253,7 +253,7 @@ consolePlugin:
   proxy:
     image:
       repository: quay.io/kubevirt-ui/kubevirt-apiserver-proxy
-      tag: v0.0.11
+      tag: v0.0.14
     replicas: 2
     # Egress the proxy's NetworkPolicy allows to the API server: the endpoint port behind
     # the `kubernetes` Service. 6443 on OpenShift, and on hosted clusters too (each worker
@@ -296,10 +296,10 @@ consolePlugin:
 virtctlDownload:
   enabled: true
   # Upstream HyperConverged's artifacts server: it carries virtctl for the KubeVirt version
-  # of the same HyperConverged release (1.18.1 -> KubeVirt v1.8.4). Bump it with KubeVirt.
+  # of the same HyperConverged release (1.19.1 -> KubeVirt v1.9.1). Bump it with KubeVirt.
   image:
     repository: quay.io/kubevirt/virt-artifacts-server
-    tag: "1.18.1"
+    tag: "1.19.1"
   # REQUIRED when enabled: the cluster's apps domain (`oc get ingress.config cluster
   # -o jsonpath='{.spec.domain}'`). The download links must name the Route's host, and
   # the chart cannot look it up (Argo CD renders with `helm template`).
@@ -331,7 +331,7 @@ virtioWin:
   # A container disk holding virtio-win.iso. Track KubeVirt's version.
   image:
     repository: quay.io/kubevirt/virtio-container-disk
-    tag: v1.8.4
+    tag: v1.9.1
 
 # ── VM bridge (NodeNetworkConfigurationPolicy) ───────────────────────────────────────
 # Moved verbatim from the openshift-virtualization chart; see its history for the full
