@@ -13,6 +13,8 @@ quay.io/kubevirt/virt-handler:v1.9.1
 quay.io/kubevirt/virt-launcher:v1.9.1
 quay.io/kubevirt/virt-operator:v1.9.1
 quay.io/kubevirt/virt-synchronization-controller:v1.9.1
+quay.io/kubevirt/virt-template-apiserver:v0.2.3
+quay.io/kubevirt/virt-template-controller:v0.2.3
 quay.io/kubevirt/virtio-container-disk:v1.9.1
 
 # cdi v1.66.1

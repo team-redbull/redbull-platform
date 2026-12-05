@@ -252,11 +252,12 @@ consolePlugin:
   replicas: 2
   proxy:
     # NOT v0.0.14, although HyperConverged 1.19.1 pins it: v0.0.14 sets
-    # TLSConfig.GetConfigForClient, so Go's ListenAndServeTLS takes the config as already
-    # holding a certificate and never loads ./cert/tls.{crt,key}. Every handshake then
-    # fails with "tls: no certificates configured" and the console's VM lists break
-    # (seen on the lab). v0.0.13 is v0.0.14 without that one commit. Upstream main has
-    # rewritten the TLS setup; take the next tag after checking the proxy's log.
+    # TLSConfig.GetConfigForClient to return a copy of the config taken BEFORE the server
+    # starts. Go's ListenAndServeTLS loads ./cert/tls.{crt,key} into its own clone of the
+    # config, so the copy every client gets has no certificate. Every handshake fails with
+    # "tls: no certificates configured" and the console's VM lists break while the plugin
+    # still loads (seen on the lab). v0.0.13 is v0.0.14 without that one commit. Upstream
+    # main has rewritten the TLS setup; take the next tag after checking the proxy's log.
     image:
       repository: quay.io/kubevirt-ui/kubevirt-apiserver-proxy
       tag: v0.0.13

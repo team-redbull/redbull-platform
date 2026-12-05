@@ -68,7 +68,21 @@ Every version change goes through `upstream.yaml`, never through `files/`.
    ```
 6. Air-gapped: add `files/upstream/IMAGES.txt` to the mirror's `additionalImages`. The
    operators reference images by tag, so the mirror needs a tag-based mirror set
-   (ImageTagMirrorSet), not only a digest one.
+   (ImageTagMirrorSet), not only a digest one. `runtimeImages` in `upstream.yaml` is kept
+   by hand, so after a sync compare it with what really runs. Do it while a VM is running
+   and a DataVolume is importing, so their pods' images are included:
+   ```bash
+   { oc -n openshift-cnv get pods -o json; oc get pods -A -l kubevirt.io=virt-launcher -o json; } |
+     jq -r '.items[].spec|((.containers//[])+(.initContainers//[]))[].image' | sort -u |
+     comm -23 - <(grep -v '^#' files/upstream/IMAGES.txt | sort -u)   # expect nothing
+   ```
+
+**Running VMs during an upgrade.** After the new virt-handler and virt-launcher roll out,
+virt-operator moves every running VM onto the new launcher (`workloadUpdateStrategy`,
+method `Evict`). With `evictionStrategy: LiveMigrate` that is a live migration where the VM
+can migrate, and a shutdown otherwise (a VM with `runStrategy: Always` then starts again).
+The 1.8.4 to 1.9.1 rehearsal ran with no VMs running, so this path is not proven yet. On
+clusters whose VMs are hosted-cluster workers, rehearse it with VMs running first.
 
 `./vendor.py --check` re-vendors into a temp dir and fails if `files/upstream/` differs.
 It is the check for a hand edit that slipped into `files/`.
