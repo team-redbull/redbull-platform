@@ -1,0 +1,387 @@
+{{- /*
+The console's Virtualization section: kubevirt-plugin (static files behind nginx) and
+kubevirt-apiserver-proxy (lets the plugin list VMs across namespaces with the user's own
+token). Transcribed from HyperConverged v1.18.1 and the objects it created on the lab;
+re-checked against v1.19.1 (no change to these objects).
+TLS comes from the service CA: the serving-cert annotation on each Service mints the
+Secret the Deployment mounts.
+*/ -}}
+{{- if .Values.consolePlugin.enabled }}
+{{- $ns := include "kvstack.namespace" . }}
+{{- $cp := .Values.consolePlugin }}
+{{- range $c := list "kubevirt-console-plugin" "kubevirt-apiserver-proxy" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $c }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $c }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-conf
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kubevirt-console-plugin
+data:
+  nginx.conf: |
+    error_log /dev/stdout info;
+    events {}
+    http {
+      access_log         /dev/stdout;
+      include            /etc/nginx/mime.types;
+      default_type       application/octet-stream;
+      keepalive_timeout  65;
+      add_header X-Content-Type-Options nosniff;
+      server {
+        listen              9443 ssl;
+        listen              [::]:9443 ssl;
+        ssl_certificate     /var/serving-cert/tls.crt;
+        ssl_certificate_key /var/serving-cert/tls.key;
+        ssl_protocols       {{ $cp.tls.protocols }};
+        ssl_ciphers         {{ $cp.tls.ciphers }};
+        root                /usr/share/nginx/html;
+
+        # No caching for the manifest and entry point, or a plugin upgrade shows
+        # "Unexpected end of JSON input" until the browser cache expires.
+        location = /plugin-manifest.json {
+          add_header Cache-Control 'no-cache, no-store, must-revalidate, proxy-revalidate, max-age=0';
+          add_header Pragma 'no-cache';
+          add_header Expires '0';
+        }
+        location = /plugin-entry.js {
+          add_header Cache-Control 'no-cache, no-store, must-revalidate, proxy-revalidate, max-age=0';
+          add_header Pragma 'no-cache';
+          add_header Expires '0';
+        }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubevirt-console-plugin
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kubevirt-console-plugin
+spec:
+  replicas: {{ $cp.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kubevirt-stack
+      app.kubernetes.io/component: kubevirt-console-plugin
+  template:
+    metadata:
+      annotations:
+        openshift.io/required-scc: restricted-v2
+        # Roll the pods when the nginx config changes (subPath mounts never refresh).
+        checksum/nginx-conf: {{ printf "%s%s" $cp.tls.protocols $cp.tls.ciphers | sha256sum | trunc 16 }}
+      labels:
+        app.kubernetes.io/name: kubevirt-stack
+        app.kubernetes.io/component: kubevirt-console-plugin
+    spec:
+      serviceAccountName: kubevirt-console-plugin
+      priorityClassName: kubevirt-cluster-critical
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 90
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: kubevirt-console-plugin
+      containers:
+        - name: kubevirt-console-plugin
+          image: {{ include "kvstack.image" $cp.image }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 9443
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 10m
+              memory: 100Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - name: plugin-serving-cert
+              mountPath: /var/serving-cert
+              readOnly: true
+            - name: nginx-conf
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+      volumes:
+        - name: plugin-serving-cert
+          secret:
+            secretName: plugin-serving-cert
+        - name: nginx-conf
+          configMap:
+            name: nginx-conf
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubevirt-apiserver-proxy
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kubevirt-apiserver-proxy
+spec:
+  replicas: {{ $cp.proxy.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kubevirt-stack
+      app.kubernetes.io/component: kubevirt-apiserver-proxy
+  template:
+    metadata:
+      annotations:
+        openshift.io/required-scc: restricted-v2
+      labels:
+        app.kubernetes.io/name: kubevirt-stack
+        app.kubernetes.io/component: kubevirt-apiserver-proxy
+    spec:
+      serviceAccountName: kubevirt-apiserver-proxy
+      priorityClassName: kubevirt-cluster-critical
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 90
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: kubevirt-apiserver-proxy
+      containers:
+        - name: kubevirt-apiserver-proxy
+          image: {{ include "kvstack.image" $cp.proxy.image }}
+          imagePullPolicy: IfNotPresent
+          args:
+            {{- toYaml $cp.tls.proxyArgs | nindent 12 }}
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 10m
+              memory: 100Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - name: console-proxy-serving-cert
+              mountPath: /app/cert
+              readOnly: true
+      volumes:
+        - name: console-proxy-serving-cert
+          secret:
+            secretName: console-proxy-serving-cert
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubevirt-console-plugin-service
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kubevirt-console-plugin
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: plugin-serving-cert
+spec:
+  selector:
+    app.kubernetes.io/name: kubevirt-stack
+    app.kubernetes.io/component: kubevirt-console-plugin
+  ports:
+    - name: kubevirt-console-plugin-port
+      port: 9443
+      protocol: TCP
+      targetPort: 9443
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubevirt-apiserver-proxy-service
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+    app.kubernetes.io/component: kubevirt-apiserver-proxy
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: console-proxy-serving-cert
+spec:
+  selector:
+    app.kubernetes.io/name: kubevirt-stack
+    app.kubernetes.io/component: kubevirt-apiserver-proxy
+  ports:
+    - name: kubevirt-apiserver-proxy-port
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+---
+apiVersion: console.openshift.io/v1
+kind: ConsolePlugin
+metadata:
+  name: kubevirt-plugin
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+spec:
+  displayName: Kubevirt Console Plugin
+  i18n:
+    loadType: ""
+  backend:
+    type: Service
+    service:
+      name: kubevirt-console-plugin-service
+      namespace: {{ $ns }}
+      port: 9443
+      basePath: /
+  proxy:
+    - alias: kubevirt-apiserver-proxy
+      authorization: UserToken
+      endpoint:
+        type: Service
+        service:
+          name: kubevirt-apiserver-proxy-service
+          namespace: {{ $ns }}
+          port: 8080
+---
+# The plugin's per-user settings (it writes them) and its feature switches (Settings pages
+# write them). Created with these values; the Application must ignore their /data
+# (README, "Application settings"), or every sync resets what users and admins changed.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubevirt-user-settings
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+data: {}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kubevirt-ui-features
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+data:
+  {{- range $k, $v := $cp.features }}
+  {{ $k }}: {{ $v | toString | quote }}
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubevirt-ui-config-reader
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [kubevirt-user-settings]
+    verbs: [get, update, patch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [kubevirt-ui-features]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubevirt-ui-config-reader-rolebinding
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubevirt-ui-config-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:authenticated
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kubevirt-console-plugin-np
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kubevirt-stack
+      app.kubernetes.io/component: kubevirt-console-plugin
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-console
+          podSelector:
+            matchLabels:
+              app: console
+              component: ui
+      ports:
+        - port: 9443
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kubevirt-apiserver-proxy-np
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kubevirt-stack
+      app.kubernetes.io/component: kubevirt-apiserver-proxy
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - port: 8080
+          protocol: TCP
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-dns
+          podSelector:
+            matchLabels:
+              dns.operator.openshift.io/daemonset-dns: default
+      ports:
+        - port: 5353
+          protocol: TCP
+        - port: 5353
+          protocol: UDP
+    # The API server, as the pod reaches it after the `kubernetes` Service's DNAT.
+    - ports:
+        {{- range $cp.proxy.apiServerPorts }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+{{- end }}

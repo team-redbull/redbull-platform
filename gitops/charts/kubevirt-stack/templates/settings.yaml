@@ -1,0 +1,70 @@
+{{- /*
+The operators' settings objects: what HyperConverged used to render from its own spec.
+Each spec comes from values verbatim; the only computed parts are KubeVirt's infra
+placement on workers-only clusters (values.yaml, controlPlaneNodes) and KubeMacPool's
+MAC range (_helpers.tpl, kvstack.kubeMacPool).
+*/ -}}
+{{- $ns := include "kvstack.namespace" . }}
+{{- $kv := deepCopy .Values.kubevirt.spec }}
+{{- if not .Values.controlPlaneNodes }}
+{{- $infra := $kv.infra | default dict }}
+{{- if not (hasKey $infra "nodePlacement") }}
+{{- $_ := set $infra "nodePlacement" dict }}
+{{- end }}
+{{- $_ := set $kv "infra" $infra }}
+{{- end }}
+apiVersion: kubevirt.io/v1
+kind: KubeVirt
+metadata:
+  name: {{ .Values.kubevirt.name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+  annotations:
+    {{- include "kvstack.crAnnotations" . | nindent 4 }}
+spec:
+  {{- toYaml $kv | nindent 2 }}
+{{- if .Values.components.cdi.enabled }}
+---
+apiVersion: cdi.kubevirt.io/v1beta1
+kind: CDI
+metadata:
+  name: {{ .Values.cdi.name }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+  annotations:
+    {{- include "kvstack.crAnnotations" . | nindent 4 }}
+    # This object, not the CDIConfig, is the source of CDI's configuration.
+    cdi.kubevirt.io/configAuthority: ""
+spec:
+  {{- toYaml .Values.cdi.spec | nindent 2 }}
+{{- end }}
+{{- if .Values.components.networkAddons.enabled }}
+---
+apiVersion: networkaddonsoperator.network.kubevirt.io/v1
+kind: NetworkAddonsConfig
+metadata:
+  name: cluster
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+  annotations:
+    {{- include "kvstack.crAnnotations" . | nindent 4 }}
+{{- $na := deepCopy .Values.networkAddons.spec }}
+{{- $_ := set $na "kubeMacPool" (include "kvstack.kubeMacPool" . | fromYaml) }}
+spec:
+  {{- toYaml $na | nindent 2 }}
+{{- end }}
+{{- if .Values.components.ssp.enabled }}
+---
+apiVersion: ssp.kubevirt.io/v1beta3
+kind: SSP
+metadata:
+  name: {{ .Values.ssp.name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+  annotations:
+    {{- include "kvstack.crAnnotations" . | nindent 4 }}
+spec:
+  {{- toYaml .Values.ssp.spec | nindent 2 }}
+{{- end }}

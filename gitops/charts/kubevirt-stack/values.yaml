@@ -1,0 +1,400 @@
+# kubevirt-stack: upstream KubeVirt and its add-ons from ONE chart, with no OLM and no
+# HyperConverged operator. The functional equivalent of OpenShift Virtualization's
+# HyperConverged install, for clusters that may not use it.
+#
+# Two kinds of content:
+#   - files/upstream/   each project's own release manifests (operators + their CRDs),
+#                       vendored by vendor.py from the pins in upstream.yaml. Never edit
+#                       them by hand: README.md "Upgrading" is the only way they change.
+#   - templates/        what HyperConverged used to create on top: the operators' settings
+#                       objects, the console plugin, the virtctl download, monitoring glue.
+#
+# EVERYTHING lands in namespace openshift-cnv (the render fails otherwise). Not a
+# preference: the console plugin finds its namespace and the KubeVirt object by FIXED
+# names (openshift-cnv, kubevirt-kubevirt-hyperconverged), never by asking what is
+# installed. Use any other namespace and its pages hang on "loading".
+#
+# The namespace itself is NOT created here (no chart in this repo creates one). It needs:
+#   openshift.io/cluster-monitoring: "true"       platform Prometheus scrapes it
+#   pod-security.kubernetes.io/enforce: privileged  virt-handler and the CNI pods are privileged
+# and namespace openshift-virtualization-os-images must exist too (see osImages below).
+
+# REQUIRED (while networkAddons is enabled): global.cluster.name, the cluster's name,
+# EXACTLY the name of its day1 file, e.g. ocp4-prod-kv-five-az1-a. day2 passes it to
+# every chart as an Argo CD parameter (deployApp.yaml), so under day2 nothing sets it by
+# hand, and no values file can change it (parameters win). Outside day2 (a lab, a manual
+# install) set it here. It is hashed into KubeMacPool's MAC range (networkAddons below),
+# so it is NEVER canonicalised or abbreviated: another spelling gives another range.
+global:
+  cluster:
+    name: ""
+
+# ── Workers-only clusters (hosted clusters) ──────────────────────────────────────────
+# Upstream KubeVirt REQUIRES control-plane nodes for its own control pods. A hosted
+# cluster's control plane runs as pods on the MCE, so it has workers only and nothing
+# would ever schedule.
+#   - virt-operator: fixed for every cluster when vendoring (upstream.yaml, kubevirt).
+#   - virt-api / virt-controller: placed by virt-operator, which adds the same requirement
+#     unless kubevirt.spec.infra.nodePlacement is set. false renders
+#     `infra.nodePlacement: {}` (no constraint at all), exactly what HyperConverged does
+#     when it finds no control-plane node. An explicit kubevirt.spec.infra wins.
+# Set false on hosted clusters; on clusters with schedulable control-plane nodes leave true.
+controlPlaneNodes: true
+
+# Labels added to everything this chart's templates render (not to the vendored files).
+commonLabels: {}
+
+# ── Components ───────────────────────────────────────────────────────────────────────
+# Each switches its vendored operator AND its settings object. kubevirt is not optional.
+components:
+  # Disks: DataVolumes, imports, uploads, clones. Every VM root disk here is a
+  # DataVolume, and kubevirt-redfish's virtual media is a CDI import.
+  cdi:
+    enabled: true
+  # Secondary networks: KubeMacPool (MAC allocation), the Linux bridge CNI + bridge-marker,
+  # the IPAM controller (persistent IPs on OVN networks). Multus itself is OpenShift's.
+  networkAddons:
+    enabled: true
+  # Common VM templates (in namespace openshift) and the template validator webhook.
+  ssp:
+    enabled: true
+
+# ── KubeVirt ─────────────────────────────────────────────────────────────────────────
+kubevirt:
+  # FIXED: the console plugin reads exactly this object by this name.
+  name: kubevirt-kubevirt-hyperconverged
+  # The KubeVirt object's spec, verbatim. Transcribed from OpenShift Virtualization 4.22.18
+  # on cluster-qcl8n (what HyperConverged rendered there), with these differences:
+  #   - featureGates: no WithHostModelCPU (not a gate KubeVirt 1.8 knows), plus RebootPolicy
+  #     (hosted-cluster-nodes sets rebootPolicy: Terminate, which virt-api refuses without it).
+  #     KubeVirt 1.9 made ExpandDisks, VMExport, LiveUpdateNADRef, PanicDevices and VideoConfig
+  #     GA (always on), so they are no longer listed. HotplugVolumes is deprecated since 1.9 in
+  #     favour of DeclarativeHotplugVolumes (HCO 1.19's default); it is kept until
+  #     kubevirt-redfish's virtual media is proven on the declarative gate
+  #   - no architectureConfiguration: CNV pins Red Hat QEMU machine types (pc-q35-rhel9.8.0);
+  #     upstream's default (q35) is right for upstream's virt-launcher
+  #   - no smbios / product*: they named the product "OpenShift Virtualization"
+  #   - infra.replicas left to KubeVirt (2); the lab had 1 because its control plane has one node
+  # Edit freely: this is the whole point of running without HyperConverged. Re-check the gate
+  # list against upstream's pkg/virt-config/featuregate/{active,inactive}.go on every upgrade.
+  spec:
+    uninstallStrategy: BlockUninstallIfWorkloadsExist
+    certificateRotateStrategy:
+      selfSigned:
+        ca:
+          duration: 48h0m0s
+          renewBefore: 24h0m0s
+        server:
+          duration: 24h0m0s
+          renewBefore: 12h0m0s
+    workloadUpdateStrategy:
+      batchEvictionInterval: 1m0s
+      batchEvictionSize: 10
+      workloadUpdateMethods:
+        - Evict
+    serviceMonitorNamespace: openshift-cnv
+    configuration:
+      developerConfiguration:
+        cpuAllocationRatio: 10
+        memoryOvercommit: 100
+        diskVerification:
+          memoryLimit: 2G
+        featureGates:
+          - CPUManager
+          - Snapshot
+          - HostDevices
+          - KubevirtSeccompProfile
+          - HypervStrictCheck
+          - HotplugVolumes
+          - RebootPolicy
+      evictionStrategy: LiveMigrate
+      ksmConfiguration: {}
+      migrations:
+        allowAutoConverge: false
+        allowPostCopy: false
+        completionTimeoutPerGiB: 150
+        parallelMigrationsPerCluster: 5
+        parallelOutboundMigrationsPerNode: 2
+        progressTimeout: 150
+      network:
+        binding:
+          l2bridge:
+            domainAttachmentType: managedTap
+            migration: {}
+        defaultNetworkInterface: masquerade
+      obsoleteCPUModels:
+        "486": true
+        486-v1: true
+        Conroe: true
+        Conroe-v1: true
+        Opteron_G1: true
+        Opteron_G1-v1: true
+        Opteron_G2: true
+        Opteron_G2-v1: true
+        athlon: true
+        athlon-v1: true
+        core2duo: true
+        core2duo-v1: true
+        coreduo: true
+        coreduo-v1: true
+        kvm32: true
+        kvm32-v1: true
+        kvm64: true
+        kvm64-v1: true
+        n270: true
+        n270-v1: true
+        pentium: true
+        pentium-v1: true
+        pentium2: true
+        pentium2-v1: true
+        pentium3: true
+        pentium3-v1: true
+        pentiumpro: true
+        pentiumpro-v1: true
+        phenom: true
+        phenom-v1: true
+        qemu32: true
+        qemu32-v1: true
+        qemu64: true
+        qemu64-v1: true
+      seccompConfiguration:
+        virtualMachineInstanceProfile:
+          customProfile:
+            localhostProfile: kubevirt/kubevirt.json
+      # Static: HyperConverged followed the cluster's APIServer TLS profile; this does not.
+      # Intermediate, as the cluster default. Change together with consolePlugin.tls.
+      tlsConfiguration:
+        minTLSVersion: VersionTLS12
+        ciphers:
+          - TLS_AES_128_GCM_SHA256
+          - TLS_AES_256_GCM_SHA384
+          - TLS_CHACHA20_POLY1305_SHA256
+          - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+          - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+          - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+          - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+          - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+          - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+      vmRolloutStrategy: LiveUpdate
+
+# ── CDI ──────────────────────────────────────────────────────────────────────────────
+cdi:
+  name: cdi-kubevirt-hyperconverged
+  # From the lab's CNV, verbatim. The configAuthority annotation (below, in the template)
+  # makes this object, not the CDIConfig, the source of CDI's configuration.
+  spec:
+    uninstallStrategy: BlockUninstallIfWorkloadsExist
+    certConfig:
+      ca:
+        duration: 48h0m0s
+        renewBefore: 24h0m0s
+      server:
+        duration: 24h0m0s
+        renewBefore: 12h0m0s
+    config:
+      featureGates:
+        - HonorWaitForFirstConsumer
+        - DataVolumeClaimAdoption
+        - WebhookPvcRendering
+      tlsSecurityProfile:
+        type: Intermediate
+        intermediate: {}
+    infra: {}
+    workload: {}
+
+# ── Network add-ons ──────────────────────────────────────────────────────────────────
+networkAddons:
+  # The object MUST be named `cluster`; the operator ignores any other.
+  #
+  # KubeMacPool's MAC range is computed, never left to the operator. With
+  # `kubeMacPool: {}` the operator draws a random 02:xx:xx range per cluster, so two
+  # clusters can share one and their VMs then share MACs on a network both reach.
+  # Here every cluster gets 65,536 MACs:
+  #   0e:<first 6 hex digits of sha256(global.cluster.name)>:00:00 .. :ff:ff
+  # `0e` is a unicast, locally administered first octet. The operator's random ranges
+  # always start with 02, so a computed range never overlaps one. Two names can still
+  # hash to the same range (about 0.03% for 100 clusters): check_mac_ranges.py, next to
+  # this file, finds that before it ships, and `macPrefix` resolves it.
+  #
+  # OVERRIDE, wins over the hash: the four octets the range starts with, `0e:xx:xx:xx`,
+  # lowercase. Use it only for a cluster whose name collides with another's.
+  macPrefix: ""
+  # From the lab's CNV, verbatim. Do not add macvtap or multusDynamicNetworks: the operator
+  # refuses both on OpenShift. `multus: {}` deploys nothing on OpenShift (it uses the
+  # platform's Multus); it is there so the operator knows Multus is expected.
+  spec:
+    multus: {}
+    linuxBridge: {}
+    # Leave it EMPTY: the chart fills in rangeStart/rangeEnd from `global.cluster.name` (or
+    # `networkAddons.macPrefix`), and refuses a range set here by hand. See macPrefix below.
+    kubeMacPool: {}
+    kubevirtIpamController:
+      defaultNetworkNADNamespace: openshift-ovn-kubernetes
+    selfSignConfiguration:
+      caRotateInterval: 48h0m0s
+      caOverlapInterval: 24h0m0s
+      certRotateInterval: 24h0m0s
+      certOverlapInterval: 12h0m0s
+    tlsSecurityProfile:
+      type: Intermediate
+      intermediate: {}
+
+# ── SSP (templates) ──────────────────────────────────────────────────────────────────
+ssp:
+  # The console plugin treats DataSources as "SSP-owned" only under this name.
+  name: ssp-kubevirt-hyperconverged
+  # From the lab's CNV, verbatim. No dataImportCronTemplates: the lab had automatic boot
+  # image import off (enableCommonBootImageImport: false), so none are imported.
+  spec:
+    commonTemplates:
+      namespace: openshift
+    templateValidator:
+      replicas: 2
+    cluster:
+      controlPlaneArchitectures:
+        - amd64
+      workloadArchitectures:
+        - amd64
+    enableMultipleArchitectures: false
+    tokenGenerationService: {}
+    tlsSecurityProfile:
+      type: Intermediate
+      intermediate: {}
+
+# ── Console plugin ───────────────────────────────────────────────────────────────────
+# The Virtualization section of the OpenShift console: kubevirt-ui/kubevirt-plugin
+# (Apache 2.0) plus kubevirt-ui/kubevirt-apiserver-proxy (MIT), wired the way HyperConverged
+# wires them (objects transcribed from its v1.18.1 source and the lab's live objects;
+# unchanged in v1.19.1).
+consolePlugin:
+  enabled: true
+  # Follows the OpenShift CONSOLE version, not KubeVirt's: plugin v4.22.x for OCP 4.22.
+  # The plugin declares console >= 4.17, but it is built and tested against its own minor.
+  image:
+    repository: quay.io/kubevirt-ui/kubevirt-plugin
+    tag: v4.22.1
+  replicas: 2
+  proxy:
+    # NOT v0.0.14, although HyperConverged 1.19.1 pins it: v0.0.14 sets
+    # TLSConfig.GetConfigForClient to return a copy of the config taken BEFORE the server
+    # starts. Go's ListenAndServeTLS loads ./cert/tls.{crt,key} into its own clone of the
+    # config, so the copy every client gets has no certificate. Every handshake fails with
+    # "tls: no certificates configured" and the console's VM lists break while the plugin
+    # still loads (seen on the lab). v0.0.13 is v0.0.14 without that one commit. Upstream
+    # main has rewritten the TLS setup; take the next tag after checking the proxy's log.
+    image:
+      repository: quay.io/kubevirt-ui/kubevirt-apiserver-proxy
+      tag: v0.0.13
+    replicas: 2
+    # Egress the proxy's NetworkPolicy allows to the API server: the endpoint port behind
+    # the `kubernetes` Service. 6443 on OpenShift, and on hosted clusters too (each worker
+    # runs a local kube-apiserver-proxy on 6443). Check `oc get endpoints kubernetes -n default`.
+    apiServerPorts: [6443]
+  # Must match kubevirt.spec.configuration.tlsConfiguration (same profile, three syntaxes).
+  tls:
+    # nginx (the plugin)
+    protocols: TLSv1.2 TLSv1.3
+    ciphers: TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305
+    # the proxy (Go: numeric IDs; 771 = TLS 1.2)
+    proxyArgs:
+      - --tls-cipher-suites=4865,4866,4867,49195,49199,49196,49200,52393,52392
+      - --tls-min-version=771
+  # Initial content of ConfigMap kubevirt-ui-features (the plugin's feature switches; the
+  # console's Settings pages toggle them later, and the chart never overwrites that).
+  features:
+    automaticSubscriptionActivationKey: ""
+    automaticSubscriptionOrganizationId: ""
+    disabledGuestSystemLogsAccess: "false"
+    kubevirtApiserverProxy: "true"
+    loadBalancerEnabled: "true"
+    nodePortAddress: ""
+    nodePortEnabled: "false"
+    # IPv4SingleStack, IPv6SingleStack or DualStack: the cluster network's family.
+    ipStackType: IPv4SingleStack
+  # Add `kubevirt-plugin` to consoles.operator.openshift.io/cluster .spec.plugins, which is
+  # what makes the console load it. A PostSync Job does it, ADDITIVELY: that list is a
+  # cluster singleton every plugin shares, and server-side apply replaces it whole. The Job
+  # never removes the entry (HyperConverged did not either).
+  register:
+    enabled: true
+    # Any image with `oc`. Track the cluster's minor (oc skew policy is +/-1).
+    image:
+      repository: quay.io/openshift/origin-cli
+      tag: "4.22"
+
+# ── virtctl download ─────────────────────────────────────────────────────────────────
+# The console's "Command line tools" entry for virtctl, served in-cluster.
+virtctlDownload:
+  enabled: true
+  # Upstream HyperConverged's artifacts server: it carries virtctl for the KubeVirt version
+  # of the same HyperConverged release (1.19.1 -> KubeVirt v1.9.1). Bump it with KubeVirt.
+  image:
+    repository: quay.io/kubevirt/virt-artifacts-server
+    tag: "1.19.1"
+  # REQUIRED when enabled: the cluster's apps domain (`oc get ingress.config cluster
+  # -o jsonpath='{.spec.domain}'`). The download links must name the Route's host, and
+  # the chart cannot look it up (Argo CD renders with `helm template`).
+  ingressDomain: ""
+
+# ── Monitoring ───────────────────────────────────────────────────────────────────────
+monitoring:
+  # The console's Cluster overview health card for "OpenShift Virtualization" queries the
+  # metric kubevirt_hyperconverged_operator_health_status, which only HyperConverged
+  # records. Without it the card shows Error. This rule records it from KubeVirt's own
+  # alerts (0 healthy, 1 warning firing, 2 critical firing), as HyperConverged does.
+  healthRule: true
+
+# ── Boot-image namespace ─────────────────────────────────────────────────────────────
+# The console plugin decides it runs on OpenShift Virtualization (namespace openshift-cnv)
+# only if a project named openshift-virtualization-os-images is visible to the user;
+# upstream SSP creates kubevirt-os-images instead, which would steer it to
+# kubevirt-hyperconverged and break every page. So that namespace must exist (created
+# outside the chart, like every namespace) and this grants every user the same read
+# access OpenShift Virtualization grants there.
+osImages:
+  enabled: true
+  namespace: openshift-virtualization-os-images
+
+# ── virtio-win ───────────────────────────────────────────────────────────────────────
+# ConfigMap the plugin reads to offer the Windows drivers disk when creating a Windows VM.
+virtioWin:
+  enabled: true
+  # A container disk holding virtio-win.iso. Track KubeVirt's version.
+  image:
+    repository: quay.io/kubevirt/virtio-container-disk
+    tag: v1.9.1
+
+# ── VM bridge (NodeNetworkConfigurationPolicy) ───────────────────────────────────────
+# Moved verbatim from the openshift-virtualization chart; see its history for the full
+# rationale. REQUIRES the kubernetes-nmstate operator and an NMState CR, neither installed
+# here. Disable where there is no dedicated VM NIC.
+vmBridge:
+  enabled: true
+  name: vm-bridge
+  bridgeName: br-virtual
+  # Uplink port(s): a NIC/bond dedicated to VM traffic, NEVER the machine-network uplink
+  # (that one is already an OVS port of br-ex and cannot be enslaved twice).
+  ports:
+    - bond0
+  # <= the MTU of every port, and carried end to end by the switch.
+  mtu: 9000
+  # Pin the bridge MAC to a port's, so it does not change when ports change. "" = kernel.
+  copyMacFrom: bond0
+  # VLAN trunking on the uplink. The bridge CNI never configures the uplink, so this is the
+  # only thing that puts it in the tagged VLANs.
+  vlan:
+    enabled: true
+    # Off: no guest reaches the native VLAN. If on, nativeTag must NOT be in trunkTags.
+    enableNative: false
+    nativeTag: 1
+    trunkTags:
+      - id-range:
+          min: 2
+          max: 4094
+  # Snooping with no querier silently drops IPv6 ND to VM ports after a few minutes.
+  multicastSnooping: false
+  # One uplink cannot loop; STP would hold every new VM port ~30 s (PXE/DHCP timeouts).
+  stp: false
+  nodeSelector:
+    node-role.kubernetes.io/worker: ""
+  maxUnavailable: 1

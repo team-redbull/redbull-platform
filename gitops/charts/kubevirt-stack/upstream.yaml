@@ -1,0 +1,120 @@
+# The upstream releases this chart vendors. THE file to edit for an upgrade:
+# change a `version`, run `./vendor.py --update-sums`, review `git diff files/`, then
+# follow README.md ("Upgrading").
+#
+# Current set: the combination upstream HyperConverged 1.19.1 builds and tests together
+# (its hack/config). Used as a known-good matrix only; nothing of HCO is installed.
+# KubeVirt supports N-1 -> N minor upgrades only; skipping a minor is unsupported.
+#
+# Per component:
+#   repo / version   GitHub repo and release tag; assets come from its release downloads
+#   assets           release files to vendor, each pinned by sha256 (vendor.py refuses a
+#                    file whose checksum differs: a re-published asset never slips in)
+#   namespace        the namespace the upstream files hard-code; every `namespace: <it>`
+#                    line becomes `namespace: openshift-cnv`
+#   drop             documents removed, as Kind/name (Namespace: no chart here creates one)
+#   replace          exact edits, as lists of whole lines ({version} is replaced); each `old`
+#                    must occur EXACTLY once or vendoring fails, so an upstream change can
+#                    never silently skip a patch
+#   runtimeImages    images the operator pulls at runtime that its manifest does not name
+#                    ({version} is replaced); listed in files/upstream/IMAGES.txt for the mirror
+
+components:
+  kubevirt:
+    repo: kubevirt/kubevirt
+    version: v1.9.1
+    assets:
+      - name: kubevirt-operator.yaml
+        sha256: 9ac45a436c49d32e6fc21d542bcb7600b970705297b9e6752f3ef9b0a1d292da
+    namespace: kubevirt
+    drop:
+      - Namespace/kubevirt
+    replace:
+      # virt-operator REQUIRES a control-plane/master node upstream. A hosted cluster
+      # (control plane as pods on the MCE) has only workers, so it would stay Pending for
+      # ever. Keep the "prefer non-worker" preference, drop the requirement. virt-api and
+      # virt-controller get the same treatment from values (controlPlaneNodes: false).
+      - asset: kubevirt-operator.yaml
+        why: let virt-operator schedule on clusters with worker nodes only
+        old:
+          - "            weight: 100"
+          - "          requiredDuringSchedulingIgnoredDuringExecution:"
+          - "            nodeSelectorTerms:"
+          - "            - matchExpressions:"
+          - "              - key: node-role.kubernetes.io/control-plane"
+          - "                operator: Exists"
+          - "            - matchExpressions:"
+          - "              - key: node-role.kubernetes.io/master"
+          - "                operator: Exists"
+          - "        podAntiAffinity:"
+        new:
+          - "            weight: 100"
+          - "        podAntiAffinity:"
+    runtimeImages:
+      - quay.io/kubevirt/virt-api:{version}
+      - quay.io/kubevirt/virt-controller:{version}
+      - quay.io/kubevirt/virt-handler:{version}
+      - quay.io/kubevirt/virt-launcher:{version}
+      - quay.io/kubevirt/virt-exportproxy:{version}
+      - quay.io/kubevirt/virt-exportserver:{version}
+      - quay.io/kubevirt/virt-synchronization-controller:{version}
+      - quay.io/kubevirt/sidecar-shim:{version}
+      - quay.io/kubevirt/pr-helper:{version}
+      - quay.io/kubevirt/libguestfs-tools:{version}
+      - quay.io/kubevirt/virtio-container-disk:{version}
+      # virt-template (VM templates API): its own version, compiled into virt-operator. On
+      # every KubeVirt bump, take it from kubevirt/kubevirt's hack/virt-template/default.sh
+      # (`virt_template_version`) at the new tag.
+      - quay.io/kubevirt/virt-template-apiserver:v0.2.3
+      - quay.io/kubevirt/virt-template-controller:v0.2.3
+
+  cdi:
+    repo: kubevirt/containerized-data-importer
+    version: v1.66.1
+    assets:
+      - name: cdi-operator.yaml
+        sha256: c7d92bd1b2ee1a3952a5990000437c08d58109f31c0bd48ab6188ec27a13e224
+    namespace: cdi
+    drop:
+      - Namespace/cdi
+    replace:
+      # Upstream leaves it empty and CDI then defaults to "monitoring", so its RoleBinding for
+      # prometheus-k8s lands in a namespace that does not exist on OpenShift.
+      - asset: cdi-operator.yaml
+        why: CDI's metrics RBAC must name OpenShift's monitoring namespace
+        old:
+          - "        - name: MONITORING_NAMESPACE"
+          - "        image: quay.io/kubevirt/cdi-operator:{version}"
+        new:
+          - "        - name: MONITORING_NAMESPACE"
+          - "          value: openshift-monitoring"
+          - "        image: quay.io/kubevirt/cdi-operator:{version}"
+
+  network-addons:
+    repo: kubevirt/cluster-network-addons-operator
+    version: v0.103.0
+    assets:
+      # namespace.yaml is NOT vendored: the namespace is owned outside the chart.
+      - name: network-addons-config.crd.yaml
+        sha256: b44c99543ba1437caa0d29eac78607e9427042e013ef0ef6a520a6a1b78b2283
+      - name: operator.yaml
+        sha256: 42192fe1d152343107ef55436c4d3647dcd7eeffbe5c26e45e60bf52117a6b6c
+    namespace: cluster-network-addons
+
+  ssp:
+    repo: kubevirt/ssp-operator
+    version: v0.27.0
+    assets:
+      - name: ssp-operator.yaml
+        sha256: 8b1a69a77d1da0261b231b2f7a0ab281bfb92459cc7f307f1e2d699aa6bb614e
+    namespace: kubevirt
+    drop:
+      # Its own copy of the kubevirt Namespace, unlabelled.
+      - Namespace/kubevirt
+      # HCO's egress allow-list, shipped inside SSP's manifest. It restricts EVERY pod in the
+      # namespace labelled np.kubevirt.io/allow-access-cluster-services (virt-operator's
+      # included) to the API server and DNS. OpenShift Virtualization does not deploy it on
+      # the lab either; keep the namespace's network policy set the same.
+      - NetworkPolicy/hco-allow-egress-to-api-server
+      - NetworkPolicy/hco-allow-egress-to-dns
+      - NetworkPolicy/ssp-operator-allow-ingress-to-ssp-operator-webhook-and-metrics

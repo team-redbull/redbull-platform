@@ -1,0 +1,29 @@
+{{- /*
+The console's Cluster overview has an "OpenShift Virtualization" health line that queries
+kubevirt_hyperconverged_operator_health_status. Only HyperConverged records that metric, so
+without this rule the line shows an error. Same expression as HyperConverged's
+(0 healthy, 1 a warning alert firing, 2 a critical one), over KubeVirt's own alerts.
+
+The namespace needs openshift.io/cluster-monitoring=true for the platform Prometheus to
+load this rule and to scrape the operators' ServiceMonitors (README, "Namespace").
+*/ -}}
+{{- if .Values.monitoring.healthRule }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kubevirt-stack-health
+  namespace: {{ include "kvstack.namespace" . }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: kubevirt-stack.health
+      rules:
+        - record: kubevirt_hyperconverged_operator_health_status
+          expr: >-
+            label_replace(
+              (vector(2) and on() count(ALERTS{kubernetes_operator_part_of="kubevirt",alertstate="firing",operator_health_impact="critical"}) > 0)
+              or (vector(1) and on() count(ALERTS{kubernetes_operator_part_of="kubevirt",alertstate="firing",operator_health_impact="warning"}) > 0)
+              or vector(0),
+              "name", "kubevirt-hyperconverged", "", "")
+{{- end }}

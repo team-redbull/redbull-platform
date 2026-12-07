@@ -1,0 +1,25 @@
+{{- /*
+The vendored upstream release manifests, emitted as they are (files/upstream/, written by
+vendor.py from upstream.yaml). .Files.Get returns text that is never run through the
+template engine, so upstream content cannot be mistaken for template syntax.
+
+No sync-wave annotation: they default to wave 0, before every object of templates/ that
+needs their CRDs. Argo CD waits for wave 0's Deployments to be healthy before wave 1.
+*/ -}}
+{{- $_ := include "kvstack.namespace" . }}
+{{- $components := dict
+      "kubevirt" true
+      "cdi" .Values.components.cdi.enabled
+      "network-addons" .Values.components.networkAddons.enabled
+      "ssp" .Values.components.ssp.enabled }}
+{{- range $dir := list "kubevirt" "cdi" "network-addons" "ssp" }}
+{{- if index $components $dir }}
+{{- $files := $.Files.Glob (printf "files/upstream/%s/*.yaml" $dir) }}
+{{- if not $files }}
+{{- fail (printf "files/upstream/%s/ is empty: run ./vendor.py" $dir) }}
+{{- end }}
+{{- range $path, $_ := $files }}
+{{ $.Files.Get $path }}
+{{- end }}
+{{- end }}
+{{- end }}

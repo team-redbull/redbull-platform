@@ -1,0 +1,135 @@
+{{- /*
+virtctl in the console's "Command line tools" page, served in-cluster from upstream
+HyperConverged's artifacts server image (a static file server, nothing of the operator).
+Transcribed from the lab's hyperconverged-cluster-cli-download objects, minus the
+virtio-win ISO copy: only Red Hat's build of that image serves it.
+*/ -}}
+{{- if .Values.virtctlDownload.enabled }}
+{{- $ns := include "kvstack.namespace" . }}
+{{- $name := "hyperconverged-cluster-cli-download" }}
+{{- $domain := required "virtctlDownload.ingressDomain is required: the cluster's apps domain (oc get ingress.config cluster -o jsonpath='{.spec.domain}')" .Values.virtctlDownload.ingressDomain }}
+{{- $host := printf "%s-%s.%s" $name $ns $domain }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cli-download
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      name: {{ $name }}
+  template:
+    metadata:
+      annotations:
+        openshift.io/required-scc: restricted-v2
+      labels:
+        name: {{ $name }}
+        app.kubernetes.io/name: kubevirt-stack
+        app.kubernetes.io/component: cli-download
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: false
+      priorityClassName: system-cluster-critical
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: {{ include "kvstack.image" .Values.virtctlDownload.image }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 96Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          terminationMessagePolicy: FallbackToLogsOnError
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+spec:
+  selector:
+    name: {{ $name }}
+  ports:
+    - name: "8080"
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+spec:
+  host: {{ $host }}
+  to:
+    kind: Service
+    name: {{ $name }}
+    weight: 100
+  port:
+    targetPort: 8080
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+---
+apiVersion: console.openshift.io/v1
+kind: ConsoleCLIDownload
+metadata:
+  name: virtctl-clidownloads-kubevirt-hyperconverged
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+spec:
+  displayName: virtctl - KubeVirt command line interface
+  description: The virtctl client is a supplemental command-line utility for managing virtualization resources from the command line.
+  links:
+    {{- range list
+          (list "amd64" "linux" "tar.gz" "Linux" "x86_64")
+          (list "arm64" "linux" "tar.gz" "Linux" "ARM 64")
+          (list "s390x" "linux" "tar.gz" "Linux" "IBM Z")
+          (list "amd64" "mac" "zip" "Mac" "x86_64")
+          (list "arm64" "mac" "zip" "Mac" "ARM 64")
+          (list "amd64" "windows" "zip" "Windows" "x86_64")
+          (list "arm64" "windows" "zip" "Windows" "ARM 64") }}
+    - href: https://{{ $host }}/{{ index . 0 }}/{{ index . 1 }}/virtctl.{{ index . 2 }}
+      text: Download virtctl for {{ index . 3 }} for {{ index . 4 }}
+    {{- end }}
+{{- end }}
