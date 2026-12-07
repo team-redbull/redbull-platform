@@ -1,9 +1,9 @@
 apiVersion: v2
 name: kubevirt-stack
 description: >-
-  Upstream KubeVirt with CDI, cluster-network-addons (KubeMacPool, Linux bridge), SSP and the
+  Upstream KubeVirt with CDI, cluster-network-addons (KubeMacPool, Linux bridge) and the
   OpenShift console plugin, without OpenShift Virtualization or the HyperConverged operator.
 type: application
-version: 0.3.0
+version: 0.4.0
 # KubeVirt's version; the others are pinned in upstream.yaml.
 appVersion: "v1.9.1"

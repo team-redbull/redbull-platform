@@ -9,7 +9,6 @@ the same open-source projects, without OLM:
 | KubeVirt | `kubevirt/kubevirt` | VMs, live migration, snapshots, export, hot-plug |
 | CDI | `kubevirt/containerized-data-importer` | DataVolumes: imports, uploads, clones (root disks, Redfish virtual media) |
 | cluster-network-addons | `kubevirt/cluster-network-addons-operator` | KubeMacPool, Linux bridge CNI + bridge-marker, IPAM controller |
-| SSP | `kubevirt/ssp-operator` | common VM templates in `openshift`, the template validator |
 | console plugin | `kubevirt-ui/kubevirt-plugin` + `kubevirt-apiserver-proxy` | the console's Virtualization section |
 | virtctl download | HCO's `virt-artifacts-server` image (only the file server) | virtctl in the console's Command line tools page |
 
@@ -23,13 +22,13 @@ every image the chart can pull is in [`files/upstream/IMAGES.txt`](files/upstrea
 - `files/upstream/`: each project's own release manifests (operators, RBAC, CRDs), written by
   `vendor.py` and **never edited by hand**. Kept byte-for-byte apart from the declared edits,
   so `git diff files/` after an upgrade shows exactly what upstream changed.
-- `templates/`: everything HCO used to create on top. `settings.yaml` holds the four
-  operators' settings objects (KubeVirt, CDI, NetworkAddonsConfig, SSP), whose specs are
+- `templates/`: everything HCO used to create on top. `settings.yaml` holds the three
+  operators' settings objects (KubeVirt, CDI, NetworkAddonsConfig), whose specs are
   plain values. The other templates are the console plugin and its registration Job, the
   virtctl download, the health metric rule, boot-image RBAC, virtio-win and the VM bridge NNCP.
 
 Everything lands in namespace **`openshift-cnv`** under the names CNV uses
-(`kubevirt-kubevirt-hyperconverged`, `ssp-kubevirt-hyperconverged`, ...), and the render
+(`kubevirt-kubevirt-hyperconverged`, `cdi-kubevirt-hyperconverged`, ...), and the render
 fails for any other namespace. The console plugin finds its namespace and objects by those
 fixed names.
 
@@ -38,7 +37,7 @@ fixed names.
 Every version change goes through `upstream.yaml`, never through `files/`.
 
 1. Choose the set. KubeVirt supports one minor at a time (N-1 to N, no skipping). For a
-   matching CDI / network-addons / SSP set, use the versions that upstream HCO's release of
+   matching CDI / network-addons set, use the versions that upstream HCO's release of
    the same KubeVirt minor ships (`deploy/images.env` in `kubevirt/hyperconverged-cluster-operator`).
    It is the combination upstream tests together.
 2. Change the `version`s in `upstream.yaml`, then:
@@ -209,7 +208,7 @@ both are handled:
   `KubeVirt.spec.infra.nodePlacement` is set. `controlPlaneNodes: false` renders
   `infra.nodePlacement: {}` (no constraint), as HCO does when it finds no control-plane node.
 
-CDI, network-addons, SSP and the plugin have no such rule.
+CDI, network-addons and the plugin have no such rule.
 
 Rehearsed on a lab cluster (KubeVirt v1.9.1): with `controlPlaneNodes: false` and the only
 control-plane node cordoned, every Deployment pod in `openshift-cnv` was restarted. All of
@@ -229,13 +228,60 @@ On such a cluster:
 
 - **Console**: Virtualization > Overview > Settings > Cluster edits the HyperConverged object
   and does not work. The version and update-channel fields are blank, and the Quotas page
-  is hidden. VM pages, templates, boot volumes, migrations and the console work.
+  is hidden. VM pages, boot volumes, migrations and the console work (rehearsed with SSP
+  still installed; not yet re-rehearsed since SSP was removed).
 - **Windows drivers ISO download**: the plugin still attaches the virtio-win container disk
   to new Windows VMs, but there is no `virtio-win.iso` download link. Only Red Hat's build of
   the artifacts server serves that file.
 - **nginx TLS curves**: the plugin's nginx config omits CNV's `ssl_ecdh_curve` line (the
   post-quantum hybrid groups), because the upstream image's OpenSSL may not know them, and
   an unknown curve stops nginx. Its default curves apply.
+- **No SSP** (`kubevirt/ssp-operator`), on purpose. It only serves VM *templates*: the
+  common templates in `openshift`, the template validator webhook (it sees every VM but
+  checks only those created from a template), template boot sources, and the VNC token
+  service. Nothing here
+  uses a template: create-vm (`team-redbull/workflows`, `activities/vm_lifecycle/vm_spec.py`)
+  writes a plain VirtualMachine with a blank DataVolume root disk, and `hosted-cluster-nodes`
+  uses instancetypes and a preference, which are core KubeVirt APIs it renders itself. So the
+  console's Templates page and "create from template" catalog are empty. To bring SSP back,
+  vendor `kubevirt/ssp-operator` at the version HCO pairs with this KubeVirt and add an
+  `SSP` object named `ssp-kubevirt-hyperconverged` to `settings.yaml`; git history has both.
+
+### Removing SSP from a cluster that already runs it
+
+Chart versions before 0.4.0 installed SSP. Moving such a cluster to 0.4.0 must not let Argo
+CD prune the SSP operator before the operator has cleaned up after itself. The SSP object
+carries `ssp.kubevirt.io/finalizer`, and only the running operator removes what it created
+at runtime. Above all, that includes ValidatingWebhookConfiguration `virt-template-validator`:
+`failurePolicy: Fail`, an empty object selector, every VirtualMachine CREATE and UPDATE
+cluster-wide, and no ownerReference. If that webhook is orphaned, its Service is gone, and
+**every VM create and update on the cluster is rejected**: create-vm, kubevirt-redfish's
+virtual media and power changes, and hosted-cluster-nodes. (Seen on the lab: it is not
+SSP's own `ssp-validating-webhook-configuration`, which the chart ships and Argo prunes.)
+
+Order, on the cluster, before the Application moves to 0.4.0:
+
+1. Stop Argo CD from putting the SSP object back: turn off auto-sync on the Application
+   (selfHeal would recreate it within seconds).
+2. Delete the SSP object while its operator still runs, and wait for it to go:
+   `oc -n openshift-cnv delete ssp ssp-kubevirt-hyperconverged --wait --timeout=10m`
+3. Check that the cleanup ran:
+   ```bash
+   oc get validatingwebhookconfiguration virt-template-validator      # NotFound
+   oc get templates -n openshift -l template.kubevirt.io/type=base   # nothing left
+   for k in clusterrole clusterrolebinding validatingwebhookconfiguration prometheusrule \
+            servicemonitor deployment service serviceaccount configmap; do
+     oc get $k -A -l app.kubernetes.io/managed-by=ssp-operator --no-headers
+   done
+   ```
+   Delete anything left by hand: the webhook first, then the rest.
+4. Move the Application to 0.4.0, sync with prune (the operator, its CRD and webhook go),
+   and turn auto-sync back on.
+
+If the order was missed and VMs cannot be created or changed, delete
+`validatingwebhookconfiguration virt-template-validator` at once. Then clean up the rest
+with step 3. The same webhook object also guards deletion of the base templates, so delete
+it before the templates.
 - **Not installed**: the migration operator (storage-migration pages), application-aware
   quota, the hostpath provisioner, HCO's own alert rules, and CNV's auto-tuning.
 - **Static**: HCO followed the cluster's TLS profile, node placement and replica counts.

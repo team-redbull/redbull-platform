@@ -55,9 +55,6 @@ components:
   # the IPAM controller (persistent IPs on OVN networks). Multus itself is OpenShift's.
   networkAddons:
     enabled: true
-  # Common VM templates (in namespace openshift) and the template validator webhook.
-  ssp:
-    enabled: true
 
 # ── KubeVirt ─────────────────────────────────────────────────────────────────────────
 kubevirt:
@@ -239,28 +236,6 @@ networkAddons:
       type: Intermediate
       intermediate: {}
 
-# ── SSP (templates) ──────────────────────────────────────────────────────────────────
-ssp:
-  # The console plugin treats DataSources as "SSP-owned" only under this name.
-  name: ssp-kubevirt-hyperconverged
-  # From the lab's CNV, verbatim. No dataImportCronTemplates: the lab had automatic boot
-  # image import off (enableCommonBootImageImport: false), so none are imported.
-  spec:
-    commonTemplates:
-      namespace: openshift
-    templateValidator:
-      replicas: 2
-    cluster:
-      controlPlaneArchitectures:
-        - amd64
-      workloadArchitectures:
-        - amd64
-    enableMultipleArchitectures: false
-    tokenGenerationService: {}
-    tlsSecurityProfile:
-      type: Intermediate
-      intermediate: {}
-
 # ── Console plugin ───────────────────────────────────────────────────────────────────
 # The Virtualization section of the OpenShift console: kubevirt-ui/kubevirt-plugin
 # (Apache 2.0) plus kubevirt-ui/kubevirt-apiserver-proxy (MIT), wired the way HyperConverged
@@ -347,10 +322,10 @@ monitoring:
 # ── Boot-image namespace ─────────────────────────────────────────────────────────────
 # The console plugin decides it runs on OpenShift Virtualization (namespace openshift-cnv)
 # only if a project named openshift-virtualization-os-images is visible to the user;
-# upstream SSP creates kubevirt-os-images instead, which would steer it to
-# kubevirt-hyperconverged and break every page. So that namespace must exist (created
-# outside the chart, like every namespace) and this grants every user the same read
-# access OpenShift Virtualization grants there.
+# otherwise it assumes upstream HyperConverged (namespace kubevirt-hyperconverged), which
+# breaks every page. So that namespace must exist (created outside the chart, like every
+# namespace) and this grants every user the same read access OpenShift Virtualization
+# grants there. It stays empty: nothing here imports boot images into it (no SSP).
 osImages:
   enabled: true
   namespace: openshift-virtualization-os-images

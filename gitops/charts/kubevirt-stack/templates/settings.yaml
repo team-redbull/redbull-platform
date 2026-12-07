@@ -54,17 +54,3 @@ metadata:
 spec:
   {{- toYaml $na | nindent 2 }}
 {{- end }}
-{{- if .Values.components.ssp.enabled }}
----
-apiVersion: ssp.kubevirt.io/v1beta3
-kind: SSP
-metadata:
-  name: {{ .Values.ssp.name }}
-  namespace: {{ $ns }}
-  labels:
-    {{- include "kvstack.labels" . | nindent 4 }}
-  annotations:
-    {{- include "kvstack.crAnnotations" . | nindent 4 }}
-spec:
-  {{- toYaml .Values.ssp.spec | nindent 2 }}
-{{- end }}

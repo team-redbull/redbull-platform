@@ -100,21 +100,3 @@ components:
       - name: operator.yaml
         sha256: 42192fe1d152343107ef55436c4d3647dcd7eeffbe5c26e45e60bf52117a6b6c
     namespace: cluster-network-addons
-
-  ssp:
-    repo: kubevirt/ssp-operator
-    version: v0.27.0
-    assets:
-      - name: ssp-operator.yaml
-        sha256: 8b1a69a77d1da0261b231b2f7a0ab281bfb92459cc7f307f1e2d699aa6bb614e
-    namespace: kubevirt
-    drop:
-      # Its own copy of the kubevirt Namespace, unlabelled.
-      - Namespace/kubevirt
-      # HCO's egress allow-list, shipped inside SSP's manifest. It restricts EVERY pod in the
-      # namespace labelled np.kubevirt.io/allow-access-cluster-services (virt-operator's
-      # included) to the API server and DNS. OpenShift Virtualization does not deploy it on
-      # the lab either; keep the namespace's network policy set the same.
-      - NetworkPolicy/hco-allow-egress-to-api-server
-      - NetworkPolicy/hco-allow-egress-to-dns
-      - NetworkPolicy/ssp-operator-allow-ingress-to-ssp-operator-webhook-and-metrics

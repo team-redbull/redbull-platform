@@ -10,9 +10,8 @@ needs their CRDs. Argo CD waits for wave 0's Deployments to be healthy before wa
 {{- $components := dict
       "kubevirt" true
       "cdi" .Values.components.cdi.enabled
-      "network-addons" .Values.components.networkAddons.enabled
-      "ssp" .Values.components.ssp.enabled }}
-{{- range $dir := list "kubevirt" "cdi" "network-addons" "ssp" }}
+      "network-addons" .Values.components.networkAddons.enabled }}
+{{- range $dir := list "kubevirt" "cdi" "network-addons" }}
 {{- if index $components $dir }}
 {{- $files := $.Files.Glob (printf "files/upstream/%s/*.yaml" $dir) }}
 {{- if not $files }}

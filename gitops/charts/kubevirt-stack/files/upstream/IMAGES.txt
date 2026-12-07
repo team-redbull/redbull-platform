@@ -39,10 +39,6 @@ quay.io/kubevirt/kubemacpool@sha256:d009c4829af2a3b46f70d54687075aa401d216c27fd9
 quay.io/kubevirt/macvtap-cni@sha256:aee6d9beb458fa76b0eab34335e2b528ad9eaff74b87be2fd62658ba77cbfa87
 registry.k8s.io/coredns/coredns@sha256:a0ead06651cf580044aeb0a0feba63591858fb2e43ade8c9dea45a6a89ae7e5e
 
-# ssp v0.27.0
-quay.io/kubevirt/kubevirt-template-validator:v0.27.0
-quay.io/kubevirt/ssp-operator:v0.27.0
-
 # this chart's own templates (values.yaml)
 quay.io/kubevirt-ui/kubevirt-apiserver-proxy:v0.0.13
 quay.io/kubevirt-ui/kubevirt-plugin:v4.22.1
