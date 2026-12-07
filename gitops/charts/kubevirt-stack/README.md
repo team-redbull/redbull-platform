@@ -141,9 +141,11 @@ overrides:
 
 Values the cluster must supply:
 
-- `kvCluster`: the cluster's day1 file name, exactly (e.g. `ocp4-prod-kv-five-az1-a`), the
-  same value vm-lifecycle-worker gets on this cluster. KubeMacPool's MAC range is computed
-  from it (below), so the render fails without it.
+- `global.cluster.name`: the cluster's day1 file name, exactly (e.g.
+  `ocp4-prod-kv-five-az1-a`). day2 passes it to every chart as an Argo CD parameter
+  (`deployApp.yaml`), so nothing in the sigs repo sets it. Outside day2, set it in the
+  values. KubeMacPool's MAC range is computed from it (below), so the render fails
+  without it.
 - `virtctlDownload.ingressDomain`: the cluster's apps domain. It is required when the
   download is on, because Argo renders with `helm template` and cannot look it up.
 - `controlPlaneNodes: false` on clusters with no control-plane nodes (below).
@@ -170,7 +172,7 @@ alone (`kubeMacPool: {}`), the network-addons operator draws a random `02:xx:xx`
 cluster, so two clusters can draw the same one. Their VMs then share MACs on networks both
 clusters reach (the inventory VLAN, DHCP, Ironic). So the chart computes the range:
 
-    0e:<first 6 hex digits of sha256(kvCluster)>:00:00 .. :ff:ff      65,536 MACs per cluster
+    0e:<first 6 hex digits of sha256(global.cluster.name)>:00:00 .. :ff:ff      65,536 MACs per cluster
 
 - `0e` is a unicast, locally administered first octet. The operator's random ranges always
   start with `02`, so a computed range never overlaps one that a cluster drew before.
@@ -192,7 +194,7 @@ clusters reach (the inventory VLAN, DHCP, Ironic). So the chart computes the ran
   ConfigMap without a restart (`MAC address ranges changed, applying update`). Existing VMs
   keep their MACs through a start, an update and a restart, and new VMs take the new range.
   Nothing renumbers an existing VM: its MAC simply stays outside the cluster's range.
-- A missing `kvCluster` is a render error in Argo CD (`ComparisonError` naming the value).
+- A missing `global.cluster.name` is a render error in Argo CD (`ComparisonError` naming the value).
   Nothing is synced, and the live range stays as it was.
 
 ## Clusters with workers only (hosted clusters)

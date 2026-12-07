@@ -43,22 +43,22 @@ argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 
 {{/*
 KubeMacPool's MAC range, as the `kubeMacPool` block of the NetworkAddonsConfig spec:
-65,536 MACs from `0e:<sha256(kvCluster)[0:6]>:00:00`, or from networkAddons.macPrefix
-when set (values.yaml, networkAddons). The render fails without kvCluster, on a
+65,536 MACs from `0e:<sha256(global.cluster.name)[0:6]>:00:00`, or from networkAddons.macPrefix
+when set (values.yaml, networkAddons). The render fails without global.cluster.name, on a
 malformed name or prefix, and on a range set by hand in networkAddons.spec.kubeMacPool:
 the range has ONE source, so check_mac_ranges.py sees every cluster's real range.
 */}}
 {{- define "kvstack.kubeMacPool" -}}
-{{- $name := .Values.kvCluster | default "" -}}
+{{- $name := ((.Values.global).cluster).name | default "" -}}
 {{- if not $name -}}
-{{- fail "kvCluster is required: the cluster's day1 file name (e.g. ocp4-prod-kv-five-az1-a). KubeMacPool's MAC range is computed from it (values.yaml, networkAddons)." -}}
+{{- fail "global.cluster.name is required: the cluster's day1 file name (e.g. ocp4-prod-kv-five-az1-a), passed by day2. KubeMacPool's MAC range is computed from it (values.yaml, networkAddons)." -}}
 {{- end -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $name) -}}
-{{- fail (printf "kvCluster %q is not a cluster name (lowercase letters, digits and '-'): it must be the cluster's day1 file name, exactly" $name) -}}
+{{- fail (printf "global.cluster.name %q is not a cluster name (lowercase letters, digits and '-'): it must be the cluster's day1 file name, exactly" $name) -}}
 {{- end -}}
 {{- $kmp := .Values.networkAddons.spec.kubeMacPool | default dict -}}
 {{- if or $kmp.rangeStart $kmp.rangeEnd -}}
-{{- fail "networkAddons.spec.kubeMacPool must stay empty: the chart computes the range from kvCluster. To choose a range, set networkAddons.macPrefix." -}}
+{{- fail "networkAddons.spec.kubeMacPool must stay empty: the chart computes the range from global.cluster.name. To choose a range, set networkAddons.macPrefix." -}}
 {{- end -}}
 {{- $prefix := .Values.networkAddons.macPrefix | default "" -}}
 {{- if $prefix -}}

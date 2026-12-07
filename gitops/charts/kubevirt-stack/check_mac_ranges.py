@@ -51,7 +51,7 @@ def render_range(name: str, values: list[str]) -> tuple[int, int]:
     for f in values:
         cmd += ["-f", f]
     # Last, so a values file cannot rename the cluster it was given for.
-    cmd += ["--set-string", f"kvCluster={name}"]
+    cmd += ["--set-string", f"global.cluster.name={name}"]
     out = subprocess.run(cmd, capture_output=True, text=True)
     if out.returncode != 0:
         raise RuntimeError(out.stderr.strip())
