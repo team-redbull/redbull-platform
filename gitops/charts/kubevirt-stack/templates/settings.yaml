@@ -1,7 +1,8 @@
 {{- /*
 The operators' settings objects: what HyperConverged used to render from its own spec.
-Each spec comes from values verbatim; the only computed part is KubeVirt's infra
-placement on workers-only clusters (values.yaml, controlPlaneNodes).
+Each spec comes from values verbatim; the only computed parts are KubeVirt's infra
+placement on workers-only clusters (values.yaml, controlPlaneNodes) and KubeMacPool's
+MAC range (_helpers.tpl, kvstack.kubeMacPool).
 */ -}}
 {{- $ns := include "kvstack.namespace" . }}
 {{- $kv := deepCopy .Values.kubevirt.spec }}
@@ -48,8 +49,10 @@ metadata:
     {{- include "kvstack.labels" . | nindent 4 }}
   annotations:
     {{- include "kvstack.crAnnotations" . | nindent 4 }}
+{{- $na := deepCopy .Values.networkAddons.spec }}
+{{- $_ := set $na "kubeMacPool" (include "kvstack.kubeMacPool" . | fromYaml) }}
 spec:
-  {{- toYaml .Values.networkAddons.spec | nindent 2 }}
+  {{- toYaml $na | nindent 2 }}
 {{- end }}
 {{- if .Values.components.ssp.enabled }}
 ---

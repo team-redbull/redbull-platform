@@ -5,3 +5,4 @@ upstream.yaml
 README.md
 files/upstream/IMAGES.txt
 __pycache__/
+check_mac_ranges.py

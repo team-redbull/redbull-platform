@@ -40,3 +40,37 @@ when the CRD is in the same sync and so unknown to the dry run.
 argocd.argoproj.io/sync-wave: "1"
 argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 {{- end }}
+
+{{/*
+KubeMacPool's MAC range, as the `kubeMacPool` block of the NetworkAddonsConfig spec:
+65,536 MACs from `0e:<sha256(kvCluster)[0:6]>:00:00`, or from networkAddons.macPrefix
+when set (values.yaml, networkAddons). The render fails without kvCluster, on a
+malformed name or prefix, and on a range set by hand in networkAddons.spec.kubeMacPool:
+the range has ONE source, so check_mac_ranges.py sees every cluster's real range.
+*/}}
+{{- define "kvstack.kubeMacPool" -}}
+{{- $name := .Values.kvCluster | default "" -}}
+{{- if not $name -}}
+{{- fail "kvCluster is required: the cluster's day1 file name (e.g. ocp4-prod-kv-five-az1-a). KubeMacPool's MAC range is computed from it (values.yaml, networkAddons)." -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $name) -}}
+{{- fail (printf "kvCluster %q is not a cluster name (lowercase letters, digits and '-'): it must be the cluster's day1 file name, exactly" $name) -}}
+{{- end -}}
+{{- $kmp := .Values.networkAddons.spec.kubeMacPool | default dict -}}
+{{- if or $kmp.rangeStart $kmp.rangeEnd -}}
+{{- fail "networkAddons.spec.kubeMacPool must stay empty: the chart computes the range from kvCluster. To choose a range, set networkAddons.macPrefix." -}}
+{{- end -}}
+{{- $prefix := .Values.networkAddons.macPrefix | default "" -}}
+{{- if $prefix -}}
+{{- if not (regexMatch "^0e(:[0-9a-f]{2}){3}$" $prefix) -}}
+{{- fail (printf "networkAddons.macPrefix %q must be four lowercase octets starting with 0e, e.g. 0e:3f:a1:07" $prefix) -}}
+{{- end -}}
+{{- else -}}
+{{- $h := sha256sum $name -}}
+{{- $prefix = printf "0e:%s:%s:%s" (substr 0 2 $h) (substr 2 4 $h) (substr 4 6 $h) -}}
+{{- end -}}
+{{- $out := deepCopy $kmp -}}
+{{- $_ := set $out "rangeStart" (printf "%s:00:00" $prefix) -}}
+{{- $_ := set $out "rangeEnd" (printf "%s:ff:ff" $prefix) -}}
+{{- toYaml $out -}}
+{{- end }}

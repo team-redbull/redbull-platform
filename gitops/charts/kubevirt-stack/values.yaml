@@ -19,6 +19,13 @@
 #   pod-security.kubernetes.io/enforce: privileged  virt-handler and the CNI pods are privileged
 # and namespace openshift-virtualization-os-images must exist too (see osImages below).
 
+# REQUIRED (while networkAddons is enabled). The cluster's name: EXACTLY the name of its
+# day1 file, e.g. ocp4-prod-kv-five-az1-a, the same value as vm-lifecycle-worker's
+# `kvCluster` on this cluster. It is hashed into KubeMacPool's MAC range
+# (networkAddons.macPrefix below), so it is NEVER canonicalised or abbreviated: another
+# spelling gives the cluster another range. Rendered through day2, never typed by hand.
+kvCluster: ""
+
 # ── Workers-only clusters (hosted clusters) ──────────────────────────────────────────
 # Upstream KubeVirt REQUIRES control-plane nodes for its own control pods. A hosted
 # cluster's control plane runs as pods on the MCE, so it has workers only and nothing
@@ -195,14 +202,28 @@ cdi:
 # ── Network add-ons ──────────────────────────────────────────────────────────────────
 networkAddons:
   # The object MUST be named `cluster`; the operator ignores any other.
+  #
+  # KubeMacPool's MAC range is computed, never left to the operator. With
+  # `kubeMacPool: {}` the operator draws a random 02:xx:xx range per cluster, so two
+  # clusters can share one and their VMs then share MACs on a network both reach.
+  # Here every cluster gets 65,536 MACs:
+  #   0e:<first 6 hex digits of sha256(kvCluster)>:00:00 .. :ff:ff
+  # `0e` is a unicast, locally administered first octet. The operator's random ranges
+  # always start with 02, so a computed range never overlaps one. Two names can still
+  # hash to the same range (about 0.03% for 100 clusters): check_mac_ranges.py, next to
+  # this file, finds that before it ships, and `macPrefix` resolves it.
+  #
+  # OVERRIDE, wins over the hash: the four octets the range starts with, `0e:xx:xx:xx`,
+  # lowercase. Use it only for a cluster whose name collides with another's.
+  macPrefix: ""
   # From the lab's CNV, verbatim. Do not add macvtap or multusDynamicNetworks: the operator
   # refuses both on OpenShift. `multus: {}` deploys nothing on OpenShift (it uses the
   # platform's Multus); it is there so the operator knows Multus is expected.
   spec:
     multus: {}
     linuxBridge: {}
-    # Empty = the operator picks a random locally-administered range on first start and
-    # keeps it. Pin rangeStart/rangeEnd if a range must survive a reinstall.
+    # Leave it EMPTY: the chart fills in rangeStart/rangeEnd from `kvCluster` (or
+    # `networkAddons.macPrefix`), and refuses a range set here by hand. See macPrefix below.
     kubeMacPool: {}
     kubevirtIpamController:
       defaultNetworkNADNamespace: openshift-ovn-kubernetes
