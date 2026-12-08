@@ -1,0 +1,5 @@
+{{- /* What renders, and every rule, is in _helpers.tpl (infraenv.plan); README.md explains it. */ -}}
+{{- range (include "infraenv.plan" . | fromJsonArray) }}
+---
+{{ include "infraenv.object" (dict "root" $ "entry" .entry "name" .name "labels" .labels) }}
+{{- end }}

@@ -1,0 +1,31 @@
+# InfraEnvs for MCE and seed clusters, deployed by day2 from defaults/mces/infraenv.
+# README.md is the user guide: how names are built, every field, recipes and the dangers.
+
+# The zones an MCE serves: every fleet entry renders one <flavor>-<size>-<zone> per zone here.
+# A seed renders only its own zone, read from its name (ocp4-<lc>-seed-<site>-<azN>-<id>,
+# passed by day2 as global.cluster.name; nothing to set).
+zones: [az1, az2, az3]
+
+# The fleet: zoned InfraEnvs. Key = <flavor>-<size> (size `mtl`, or `kv<cpu>` for VM hosts); the chart appends
+# the zone and derives the redbull.io/flavor, redbull.io/size and topology.kubernetes.io/zone
+# agent labels from the name (a flavor or size set in agentLabels wins; the zone can't be set).
+# `kv<cpu>` sizes render on MCEs only by default.
+# An entry with no fields is `{}` — never a bare `key:` (that is null, and fails the render).
+infraEnvs:
+  c201-mtl: {}
+  c206d-mtl: {}
+
+# Legacy, unzoned InfraEnvs of one cluster. Leave empty here: set it in the sig, in
+# defaults/mces/infraenv/values-<cluster>.yaml. Each key renders once, under that exact name,
+# with no zone. A key that is also in the fleet renders both: the fleet's zoned InfraEnvs and
+# this one. To change or drop a FLEET entry on one cluster, set infraEnvs.<key> in that
+# cluster's file instead (it merges onto the fleet). For example:
+#
+#   infraEnvs:
+#     c206d-mtl: { enabled: false }  # no c206d-mtl-az* on this cluster
+#   legacyInfraEnvs:
+#     c201-mtl:                      # keep the old unzoned c201-mtl (it holds hosts);
+#       agentLabels: { redbull.io/flavor: c201, redbull.io/size: mtl }  # legacy labels are never derived
+#     classic-baremetal:             # an off-convention InfraEnv, on this cluster only
+#       agentLabels: { redbull.io/flavor: classic, redbull.io/size: mtl }
+legacyInfraEnvs: {}
