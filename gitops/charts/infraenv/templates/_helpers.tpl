@@ -1,5 +1,6 @@
 {{/*
-How this chart decides what to render. README.md is the user guide; this is the mechanism.
+How this chart decides what to render: which InfraEnvs, their names and agent labels.
+The InfraEnv itself is in infraenv.yaml. README.md is the user guide; this is the mechanism.
 */}}
 
 {{/*
@@ -23,51 +24,6 @@ parsed must never render MCE-style (every zone, plus legacy InfraEnvs).
 {{- else if contains "-seed-" $name -}}
 {{-   fail (printf "infraenv: cluster %q looks like a seed but is not named ocp4-<lifecycle>-seed-<site>-<azN>-<id> (e.g. ocp4-prod-seed-site1-az1-a), so its zone is unknown. Refusing to render it as an MCE." $name) -}}
 {{- end -}}
-{{- end -}}
-
-{{/*
-infraenv.object: one InfraEnv. Takes a dict: root (the chart's top context), entry (the
-values entry), name (the rendered name), labels (the agentLabels to set besides the site).
-With labels equal to the entry's agentLabels it renders exactly what the chart rendered
-before the zones were introduced, so a legacy InfraEnv does not change.
-*/}}
-{{- define "infraenv.object" -}}
-{{- $root := .root -}}
-{{- $e := .entry -}}
-apiVersion: agent-install.openshift.io/v1beta1
-kind: InfraEnv
-metadata:
-  annotations:
-    {{- if $root.Values.ironicAgentImage }}
-    infraenv.agent-install.openshift.io/ironic-agent-image-override: {{ $root.Values.ironicAgentImage }}
-    {{- end }}
-  name: {{ .name }}
-  namespace: {{ $e.namespace | default "inventory" }}
-  finalizers:
-    - infraenv.agent-install.openshift.io/ai-deprovision
-  labels:
-    networkType: dhcp
-spec:
-  osImageVersion: {{ $e.osImageVersion | default $root.Values.osImageVersion }}
-  agentLabels:
-    redbull.io/site: {{ $root.Values.site }}
-    {{- range $key, $value := .labels }}
-    {{ $key }}: {{ $value | quote }}
-    {{- end }}
-  additionalTrustBundle: ...
-  additionalNTPSources: ...
-  ipxeScriptType: {{ $e.ipxeScriptType | default "DiscoveryImageAlways" }}
-  ignitionConfigOverride: ...
-  cpuArchitecture: x86_64
-  sshAuthorizedKey: ...
-  pullSecretRef:
-    name: pull-secret
-  nmStateConfigLabelSelector:
-    matchLabels:
-      infraenvs.agent-install.openshift.io: {{ .name }}
-      {{- range $e.nmstateLabelSelector }}
-      {{ .key }}: {{ .value }}
-      {{- end }}
 {{- end -}}
 
 {{/*
