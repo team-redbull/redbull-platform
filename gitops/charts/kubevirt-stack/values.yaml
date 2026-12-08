@@ -7,7 +7,7 @@
 #                       vendored by vendor.py from the pins in upstream.yaml. Never edit
 #                       them by hand: README.md "Upgrading" is the only way they change.
 #   - templates/        what HyperConverged used to create on top: the operators' settings
-#                       objects, the console plugin, the virtctl download, monitoring glue.
+#                       objects, the console plugin, monitoring glue.
 #
 # EVERYTHING lands in namespace openshift-cnv (the render fails otherwise). Not a
 # preference: the console plugin finds its namespace and the KubeVirt object by FIXED
@@ -297,20 +297,6 @@ consolePlugin:
       repository: quay.io/openshift/origin-cli
       tag: "4.22"
 
-# ── virtctl download ─────────────────────────────────────────────────────────────────
-# The console's "Command line tools" entry for virtctl, served in-cluster.
-virtctlDownload:
-  enabled: true
-  # Upstream HyperConverged's artifacts server: it carries virtctl for the KubeVirt version
-  # of the same HyperConverged release (1.19.1 -> KubeVirt v1.9.1). Bump it with KubeVirt.
-  image:
-    repository: quay.io/kubevirt/virt-artifacts-server
-    tag: "1.19.1"
-  # REQUIRED when enabled: the cluster's apps domain (`oc get ingress.config cluster
-  # -o jsonpath='{.spec.domain}'`). The download links must name the Route's host, and
-  # the chart cannot look it up (Argo CD renders with `helm template`).
-  ingressDomain: ""
-
 # ── Monitoring ───────────────────────────────────────────────────────────────────────
 monitoring:
   # The console's Cluster overview health card for "OpenShift Virtualization" queries the
@@ -329,15 +315,6 @@ monitoring:
 osImages:
   enabled: true
   namespace: openshift-virtualization-os-images
-
-# ── virtio-win ───────────────────────────────────────────────────────────────────────
-# ConfigMap the plugin reads to offer the Windows drivers disk when creating a Windows VM.
-virtioWin:
-  enabled: true
-  # A container disk holding virtio-win.iso. Track KubeVirt's version.
-  image:
-    repository: quay.io/kubevirt/virtio-container-disk
-    tag: v1.9.1
 
 # ── VM bridge (NodeNetworkConfigurationPolicy) ───────────────────────────────────────
 # Moved verbatim from the openshift-virtualization chart; see its history for the full

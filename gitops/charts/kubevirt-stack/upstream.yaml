@@ -61,7 +61,6 @@ components:
       - quay.io/kubevirt/sidecar-shim:{version}
       - quay.io/kubevirt/pr-helper:{version}
       - quay.io/kubevirt/libguestfs-tools:{version}
-      - quay.io/kubevirt/virtio-container-disk:{version}
       # virt-template (VM templates API): its own version, compiled into virt-operator. On
       # every KubeVirt bump, take it from kubevirt/kubevirt's hack/virt-template/default.sh
       # (`virt_template_version`) at the new tag.

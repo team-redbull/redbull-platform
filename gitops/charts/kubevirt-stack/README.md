@@ -10,7 +10,6 @@ the same open-source projects, without OLM:
 | CDI | `kubevirt/containerized-data-importer` | DataVolumes: imports, uploads, clones (root disks, Redfish virtual media) |
 | cluster-network-addons | `kubevirt/cluster-network-addons-operator` | KubeMacPool, Linux bridge CNI + bridge-marker, IPAM controller |
 | console plugin | `kubevirt-ui/kubevirt-plugin` + `kubevirt-apiserver-proxy` | the console's Virtualization section |
-| virtctl download | HCO's `virt-artifacts-server` image (only the file server) | virtctl in the console's Command line tools page |
 
 Pinned versions are in [`upstream.yaml`](upstream.yaml) and [`values.yaml`](values.yaml);
 every image the chart can pull is in [`files/upstream/IMAGES.txt`](files/upstream/IMAGES.txt).
@@ -25,7 +24,7 @@ every image the chart can pull is in [`files/upstream/IMAGES.txt`](files/upstrea
 - `templates/`: everything HCO used to create on top. `settings.yaml` holds the three
   operators' settings objects (KubeVirt, CDI, NetworkAddonsConfig), whose specs are
   plain values. The other templates are the console plugin and its registration Job, the
-  virtctl download, the health metric rule, boot-image RBAC, virtio-win and the VM bridge NNCP.
+  health metric rule, boot-image RBAC and the VM bridge NNCP.
 
 Everything lands in namespace **`openshift-cnv`** under the names CNV uses
 (`kubevirt-kubevirt-hyperconverged`, `cdi-kubevirt-hyperconverged`, ...), and the render
@@ -49,8 +48,7 @@ Every version change goes through `upstream.yaml`, never through `files/`.
    If an edit no longer matches, `vendor.py` stops and names it. Update the edit's `old`
    lines from the new upstream text; never drop an edit to make it pass. The edits and
    their reasons are in `upstream.yaml`.
-3. In `values.yaml`, bump the images that follow KubeVirt (`virtioWin.image`,
-   `virtctlDownload.image` to the HCO release of the same KubeVirt). Re-check
+3. In `values.yaml`, re-check
    `kubevirt.spec.configuration.developerConfiguration.featureGates` against upstream's
    `pkg/virt-config/featuregate/{active,inactive}.go`, because KubeVirt rejects gates it
    no longer knows.
@@ -63,7 +61,7 @@ Every version change goes through `upstream.yaml`, never through `files/`.
 5. Render and dry-run against a real cluster (repo CLAUDE.md, "Verifying a chart"):
    ```bash
    helm template kubevirt-stack gitops/charts/kubevirt-stack -n openshift-cnv \
-     --set virtctlDownload.ingressDomain=<apps domain> | oc apply --dry-run=server -f -
+     --set global.cluster.name=<cluster> | oc apply --dry-run=server -f -
    ```
 6. Air-gapped: add `files/upstream/IMAGES.txt` to the mirror's `additionalImages`. The
    operators reference images by tag, so the mirror needs a tag-based mirror set
@@ -145,13 +143,11 @@ Values the cluster must supply:
   (`deployApp.yaml`), so nothing in the sigs repo sets it. Outside day2, set it in the
   values. KubeMacPool's MAC range is computed from it (below), so the render fails
   without it.
-- `virtctlDownload.ingressDomain`: the cluster's apps domain. It is required when the
-  download is on, because Argo renders with `helm template` and cannot look it up.
 - `controlPlaneNodes: false` on clusters with no control-plane nodes (below).
 - `vmBridge.enabled: false` where kubernetes-nmstate is missing or there is no dedicated VM NIC.
 
 Sync order inside the app: wave 0 is the vendored operators and CRDs (Argo waits for their
-Deployments to be healthy). Wave 1 is the four settings objects. Wave 2 is the VM bridge. The
+Deployments to be healthy). Wave 1 is the three settings objects. Wave 2 is the VM bridge. The
 console registration Job runs PostSync. Nothing in the chart depends on another app.
 
 ### Outside the chart
@@ -230,9 +226,12 @@ On such a cluster:
   and does not work. The version and update-channel fields are blank, and the Quotas page
   is hidden. VM pages, boot volumes, migrations and the console work (rehearsed with SSP
   still installed; not yet re-rehearsed since SSP was removed).
-- **Windows drivers ISO download**: the plugin still attaches the virtio-win container disk
-  to new Windows VMs, but there is no `virtio-win.iso` download link. Only Red Hat's build of
-  the artifacts server serves that file.
+- **No virtio-win, no virtctl download**, on purpose. Without the `virtio-win` ConfigMap the
+  console's Windows VM wizard attaches no VirtIO drivers disk; no VM here is Windows or made
+  in that wizard. The console's Command line tools page has no virtctl entry: nothing here
+  runs virtctl (the workflows and kubevirt-redfish call the API), so people who want it take
+  it from the `kubevirt/kubevirt` release matching `appVersion`. Git history has both
+  templates (`virtio-win.yaml`, `virtctl-download.yaml`) if either is wanted back.
 - **nginx TLS curves**: the plugin's nginx config omits CNV's `ssl_ecdh_curve` line (the
   post-quantum hybrid groups), because the upstream image's OpenSSL may not know them, and
   an unknown curve stops nginx. Its default curves apply.
@@ -293,6 +292,5 @@ it before the templates.
 ## What is taken from HCO
 
 Nothing of HCO runs. From the HCO project the chart borrows: its version matrix, as a
-reference; the console plugin objects, transcribed from its source; the `virt-artifacts-server`
-image (a static file server); the health metric `kubevirt_hyperconverged_operator_health_status`;
+reference; the console plugin objects, transcribed from its source; the health metric `kubevirt_hyperconverged_operator_health_status`;
 and the `*-kubevirt-hyperconverged` object names the plugin expects.

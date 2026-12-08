@@ -45,9 +45,7 @@ def day1_kv_clusters(root: pathlib.Path) -> list[str]:
 
 def render_range(name: str, values: list[str]) -> tuple[int, int]:
     cmd = ["helm", "template", "kubevirt-stack", str(CHART), "-n", "openshift-cnv",
-           "--show-only", "templates/settings.yaml",
-           # The only other value the render requires; it does not touch the range.
-           "--set", "virtctlDownload.ingressDomain=check.invalid"]
+           "--show-only", "templates/settings.yaml"]
     for f in values:
         cmd += ["-f", f]
     # Last, so a values file cannot rename the cluster it was given for.

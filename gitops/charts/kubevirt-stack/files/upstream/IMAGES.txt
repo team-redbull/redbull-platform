@@ -15,7 +15,6 @@ quay.io/kubevirt/virt-operator:v1.9.1
 quay.io/kubevirt/virt-synchronization-controller:v1.9.1
 quay.io/kubevirt/virt-template-apiserver:v0.2.3
 quay.io/kubevirt/virt-template-controller:v0.2.3
-quay.io/kubevirt/virtio-container-disk:v1.9.1
 
 # cdi v1.66.1
 quay.io/kubevirt/cdi-apiserver:v1.66.1
@@ -42,6 +41,4 @@ registry.k8s.io/coredns/coredns@sha256:a0ead06651cf580044aeb0a0feba63591858fb2e4
 # this chart's own templates (values.yaml)
 quay.io/kubevirt-ui/kubevirt-apiserver-proxy:v0.0.13
 quay.io/kubevirt-ui/kubevirt-plugin:v4.22.1
-quay.io/kubevirt/virt-artifacts-server:1.19.1
-quay.io/kubevirt/virtio-container-disk:v1.9.1
 quay.io/openshift/origin-cli:4.22
