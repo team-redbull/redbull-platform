@@ -52,6 +52,8 @@ wrong one is pruned.
 
 {{- /* The map decides what an entry renders; the two maps are never merged.
        infraEnvs.<key>       -> <key>-<zone>: every zone of `zones` on an MCE, its own on a seed.
+       infraEnvs.<key> with zoned: false -> <key> once, no zone (a fleet flavor whose servers
+                             can't be zoned); flavor and size are still read from the name.
        legacyInfraEnvs.<key> -> <key> once, no zone (the legacy InfraEnvs of one cluster).
      A key in both renders both, and each entry's fields apply only to what it renders. A
      cluster changes a fleet entry by setting infraEnvs.<key> in its own values file,
@@ -59,7 +61,7 @@ wrong one is pruned.
 {{- $sources := list
       (dict "what" "infraEnvs" "zoned" true "map" (.Values.infraEnvs | default dict))
       (dict "what" "legacyInfraEnvs" "zoned" false "map" (.Values.legacyInfraEnvs | default dict)) -}}
-{{- $allowed := list "enabled" "clusterTypes" "agentLabels" "namespace" "osImageVersion" "ipxeScriptType" "nmstateLabelSelector" -}}
+{{- $allowed := list "enabled" "zoned" "clusterTypes" "agentLabels" "namespace" "osImageVersion" "ipxeScriptType" "nmstateLabelSelector" -}}
 {{- $convention := "^([a-z][0-9a-z]*)-(mtl|kv[1-9][0-9]*)$" -}}
 {{- $plan := list -}}
 {{- $seen := dict -}}
@@ -78,9 +80,21 @@ wrong one is pruned.
 {{-     end -}}
 {{-     range $field, $_ := $e -}}
 {{-       if not (has $field $allowed) -}}
-{{-         fail (printf "infraenv: %s entry %q has unknown field %q (known: %s). Whether an InfraEnv is zoned depends only on the map it is under." $what $key $field (join ", " $allowed)) -}}
+{{-         fail (printf "infraenv: %s entry %q has unknown field %q (known: %s)." $what $key $field (join ", " $allowed)) -}}
 {{-       end -}}
 {{-     end -}}
+
+{{- /* `zoned` belongs to the fleet only: a legacy entry is unzoned by definition, so the field
+       there is either redundant or a contradiction. */ -}}
+{{-     if hasKey $e "zoned" -}}
+{{-       if not $src.zoned -}}
+{{-         fail (printf "infraenv: legacyInfraEnvs entry %q sets `zoned`; legacy InfraEnvs are always unzoned. Remove it. For a fleet InfraEnv without a zone use `infraEnvs.%s: { zoned: false }`." $key $key) -}}
+{{-       end -}}
+{{-       if not (kindIs "bool" (index $e "zoned")) -}}
+{{-         fail (printf "infraenv: infraEnvs entry %q: zoned must be true or false (unquoted), got %q" $key (toString (index $e "zoned"))) -}}
+{{-       end -}}
+{{-     end -}}
+{{-     $zoned := and $src.zoned (ternary (index $e "zoned") true (hasKey $e "zoned")) -}}
 
 {{-     $agentLabels := $e.agentLabels | default dict -}}
 {{-     if not (kindIs "map" $agentLabels) -}}
@@ -100,7 +114,7 @@ wrong one is pruned.
 {{-       $size = regexReplaceAll $convention $key "${2}" -}}
 {{-     end -}}
 {{-     if and $src.zoned (not $named) -}}
-{{-       fail (printf "infraenv: infraEnvs entry %q is not named <flavor>-<size> (`c200-mtl`, `c200-kv32`); the chart appends the zone. For a name outside the convention use `legacyInfraEnvs` (unzoned)." $key) -}}
+{{-       fail (printf "infraenv: infraEnvs entry %q is not named <flavor>-<size> (`c200-mtl`, `c200-kv32`); the chart appends the zone (unless `zoned: false`). For a name outside the convention use `legacyInfraEnvs`." $key) -}}
 {{-     end -}}
 
 {{-     $defaultTypes := ternary (list "mce") (list "mce" "seed") (hasPrefix "kv" $size) -}}
@@ -117,18 +131,27 @@ wrong one is pruned.
 
 {{-     if and $enabled (has $type $types) -}}
 {{-       if not $src.zoned -}}
-{{- /* The exact name, no zone, and exactly the labels the entry writes. */ -}}
+{{- /* Legacy: the exact name, no zone, and exactly the labels the entry writes. */ -}}
 {{-         $plan = append $plan (dict "entry" $e "name" $key "key" (printf "%s.%s" $what $key) "labels" (deepCopy $agentLabels)) -}}
 {{-       else -}}
-{{- /* Flavor and size from the name are defaults: a value the entry writes wins. The zone is
-       the chart's: the entry renders one InfraEnv per zone, so one written value would be
-       wrong on all but one of them. */ -}}
+{{- /* Fleet. Flavor and size from the name are defaults: a value the entry writes wins. The
+       zone label is never the entry's: a zoned entry renders one InfraEnv per zone, so one
+       written value would be wrong on all but one; an unzoned entry has no zone at all. */ -}}
 {{-         if hasKey $agentLabels "topology.kubernetes.io/zone" -}}
-{{-           fail (printf "infraenv: infraEnvs entry %q sets agentLabels topology.kubernetes.io/zone. The chart sets it per InfraEnv (one per zone), so a single value would be wrong on the others. Remove it." $key) -}}
+{{-           if $zoned -}}
+{{-             fail (printf "infraenv: infraEnvs entry %q sets agentLabels topology.kubernetes.io/zone. The chart sets it per InfraEnv (one per zone), so a single value would be wrong on the others. Remove it." $key) -}}
+{{-           else -}}
+{{-             fail (printf "infraenv: infraEnvs entry %q is `zoned: false` but sets agentLabels topology.kubernetes.io/zone. An unzoned InfraEnv has no zone. Remove the label, or drop `zoned: false`." $key) -}}
+{{-           end -}}
 {{-         end -}}
 {{-         $base := merge (deepCopy $agentLabels) (dict "redbull.io/flavor" $flavor "redbull.io/size" $size) -}}
+{{-         if not $zoned -}}
+{{- /* Unzoned fleet entry: <key> once, on whichever cluster type it renders for. */ -}}
+{{-           $plan = append $plan (dict "entry" $e "name" $key "key" (printf "%s.%s" $what $key) "labels" $base) -}}
+{{-         else -}}
 {{-         range (ternary $zones (list $clusterZone) (eq $type "mce")) -}}
 {{-           $plan = append $plan (dict "entry" $e "name" (printf "%s-%s" $key .) "key" (printf "%s.%s" $what $key) "labels" (merge (dict "topology.kubernetes.io/zone" (toString .)) $base)) -}}
+{{-         end -}}
 {{-         end -}}
 {{-       end -}}
 {{-     end -}}

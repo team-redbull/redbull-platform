@@ -10,6 +10,9 @@ zones: [az1, az2, az3]
 # the zone and derives the redbull.io/flavor, redbull.io/size and topology.kubernetes.io/zone
 # agent labels from the name (a flavor or size set in agentLabels wins; the zone can't be set).
 # `kv<cpu>` sizes render on MCEs only by default.
+# `zoned: false` is for a flavor whose servers can't be zoned: it renders <flavor>-<size> once,
+# with no zone and no zone label (flavor and size are still read from the name), e.g.
+#   c300-mtl: { zoned: false }   # -> c300-mtl, on every MCE and seed
 # An entry with no fields is `{}` — never a bare `key:` (that is null, and fails the render).
 infraEnvs:
   c201-mtl: {}

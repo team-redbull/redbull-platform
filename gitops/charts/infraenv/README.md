@@ -3,9 +3,10 @@
 Deploys the InfraEnvs of **MCE clusters** and **seed clusters**. Both kinds get the chart
 from the same day2 path, `defaults/mces/infraenv`.
 
-- **`infraEnvs`** (the chart's `values.yaml`) holds the **zoned** InfraEnvs. You declare
+- **`infraEnvs`** (the chart's `values.yaml`) holds the **fleet** InfraEnvs. You declare
   each one once, as `<flavor>-<size>`, and the chart adds the zone and works out what each
-  cluster gets.
+  cluster gets. A flavor whose servers can't be zoned sets `zoned: false` and renders as
+  plain `<flavor>-<size>`, with no zone.
 - **`legacyInfraEnvs`** (a cluster's values file) holds the **legacy, unzoned** InfraEnvs of that
   cluster, under their exact names.
 
@@ -31,19 +32,21 @@ An InfraEnv is named `<flavor>-<size>-<zone>`:
 | size | `mtl` for bare metal, `kv<cpu>` for KubeVirt VMs with `<cpu>` vCPUs | `mtl`, `kv32` |
 | zone | `az<N>` | `az1` |
 
-So `c200-mtl-az1` holds bare-metal `c200` servers in zone `az1`.
+So `c200-mtl-az1` holds bare-metal `c200` servers in zone `az1`. A fleet entry with
+`zoned: false` (§4) has no zone part: `c300-mtl` holds bare-metal `c300` servers that can't be
+zoned.
 
 Every InfraEnv gives its agents these labels:
 
 | label | value |
 |---|---|
 | `redbull.io/site` | the `site` chart parameter, set by day2 |
-| `redbull.io/flavor` | **zoned** (`infraEnvs`): from the name, unless you set it. **Legacy** (`legacyInfraEnvs`): what you write. |
+| `redbull.io/flavor` | **fleet** (`infraEnvs`, zoned or not): from the name, unless you set it. **Legacy** (`legacyInfraEnvs`): what you write. |
 | `redbull.io/size` | the same as flavor |
-| `topology.kubernetes.io/zone` | **zoned**: always the chart's, one per zone. **Legacy**: what you write, if anything. |
+| `topology.kubernetes.io/zone` | **zoned fleet**: always the chart's, one per zone. **Unzoned fleet** (`zoned: false`): none, and you can't set one. **Legacy**: what you write, if anything. |
 
 add-server-to-mce picks servers by these labels, not by the InfraEnv's name, so they must be
-right. For a zoned entry the chart derives them, so you normally write none. For a legacy entry
+right. For a fleet entry the chart derives them, so you normally write none. For a legacy entry
 the chart can't tell what its name means, so **you write every label yourself**: at least
 `redbull.io/flavor` and `redbull.io/size` on any InfraEnv that receives servers.
 
@@ -56,10 +59,11 @@ The chart reads the cluster's name, which day2 passes in for you.
 | **seed** | `ocp4-<lifecycle>-seed-<site>-<azN>-<id>`, e.g. `ocp4-prod-seed-site1-az2-a` | one InfraEnv, in **its own zone**: `<flavor>-<size>-az2` |
 | **MCE** | anything else, e.g. `ocp4-prod-mce-site1-a` | one InfraEnv **per zone** in `zones`: `-az1`, `-az2`, `-az3` |
 
-A seed is already scoped to one zone, which is why it gets only that zone.
+A seed is already scoped to one zone, which is why it gets only that zone. An unzoned fleet
+entry (`zoned: false`) renders once, as `<flavor>-<size>`, on an MCE and on a seed alike.
 
-By default, a zoned `kv<cpu>` (VM) size renders on **MCEs only**, because VM InfraEnvs live on
-MCEs. Every other zoned size, and every legacy entry, renders on both. You can change this per
+By default, a fleet `kv<cpu>` (VM) size renders on **MCEs only**, because VM InfraEnvs live on
+MCEs. Every other fleet size, and every legacy entry, renders on both. You can change this per
 entry with `clusterTypes` (§4).
 
 If a name contains `-seed-` but doesn't match the shape above, the render **fails**. The chart
@@ -67,12 +71,18 @@ never guesses that it's an MCE.
 
 ## 3. Where the values come from
 
-**The map an entry is under decides what it renders.** No field changes that.
+**The map an entry is under decides what it renders**, and in `infraEnvs`, so does `zoned`.
 
 | map | renders | usually set in |
 |---|---|---|
 | `infraEnvs.<key>` | **zoned**: `<key>-<zone>`, one per zone on an MCE, its own zone on a seed | the chart's `values.yaml` |
-| `legacyInfraEnvs.<key>` | **legacy**: `<key>` once, with no zone | one cluster's values file |
+| `infraEnvs.<key>` with `zoned: false` | **unzoned fleet**: `<key>` once, with no zone; labels still come from the name | the chart's `values.yaml` |
+| `legacyInfraEnvs.<key>` | **legacy**: `<key>` once, with no zone; labels are only what you write | one cluster's values file |
+
+Unzoned fleet and legacy both render `<key>` with no zone. The difference is who it is for:
+an unzoned fleet entry is a current flavor every cluster gets (servers that can't be zoned),
+with labels from its name; a legacy entry is an old InfraEnv one cluster keeps, with labels
+you write.
 
 The two maps are independent. A key in both renders both, for example the fleet's
 `c201-mtl-az1/2/3` **and** the old `c201-mtl`. Each entry's fields apply only to what that
@@ -103,7 +113,7 @@ These keys go at the top level of a values file:
 | key | default | meaning |
 |---|---|---|
 | `zones` | `[az1, az2, az3]` | the zones an MCE renders each fleet entry in |
-| `infraEnvs` | the chart's fleet | zoned InfraEnvs. A cluster file can change or add entries for that cluster only. |
+| `infraEnvs` | the chart's fleet | fleet InfraEnvs, zoned unless `zoned: false`. A cluster file can change or add entries for that cluster only. |
 | `legacyInfraEnvs` | `{}` | legacy, unzoned InfraEnvs of one cluster |
 | `osImageVersion`, `ironicAgentImage` | from the sig's `ocp-versions/` | apply to every InfraEnv |
 
@@ -112,21 +122,22 @@ The same fields work in both maps:
 | field | default | meaning |
 |---|---|---|
 | `enabled` | `true` | `false` drops the entry on this cluster. Use it to remove an entry, never `null` (§7). |
-| `clusterTypes` | `[mce]` for an `infraEnvs` key with a `kv<cpu>` size; `[mce, seed]` otherwise, including every `legacyInfraEnvs` entry | where the entry renders: a list of `mce` and/or `seed`. A value you set always wins. |
-| `agentLabels` | `{}` | agent labels. **`infraEnvs`:** flavor and size come from the name unless you set them here (yours win). The zone label is the chart's, and setting it fails, because one value can't be right for every zone. **`legacyInfraEnvs`:** the labels are exactly what you write here; nothing comes from the name. Never set `redbull.io/site`. |
+| `zoned` | `true` | **`infraEnvs` only.** `false` renders `<key>` once, with no zone and no zone label, for servers that can't be zoned. Flavor and size still come from the name. Unquoted `true`/`false` only. Setting it in `legacyInfraEnvs` fails: those are always unzoned. Changing it renames the InfraEnvs (§8). |
+| `clusterTypes` | `[mce]` for an `infraEnvs` key with a `kv<cpu>` size, zoned or not; `[mce, seed]` otherwise, including every `legacyInfraEnvs` entry | where the entry renders: a list of `mce` and/or `seed`. A value you set always wins. |
+| `agentLabels` | `{}` | agent labels. **`infraEnvs`:** flavor and size come from the name unless you set them here (yours win). The zone label is the chart's, and setting it fails: on a zoned entry one value can't be right for every zone, and a `zoned: false` entry has no zone. **`legacyInfraEnvs`:** the labels are exactly what you write here; nothing comes from the name. Never set `redbull.io/site`. |
 | `namespace` | `inventory` | |
 | `osImageVersion` | the top-level `osImageVersion` | overrides it for this entry |
 | `ipxeScriptType` | `DiscoveryImageAlways` | |
 | `nmstateLabelSelector` | none | extra `{key, value}` pairs for `nmStateConfigLabelSelector`. The selector always includes `infraenvs.agent-install.openshift.io: <rendered name>`. |
 
-An `infraEnvs` key must be `<flavor>-<size>`. A `legacyInfraEnvs` key can be any name.
+An `infraEnvs` key must be `<flavor>-<size>`, zoned or not. A `legacyInfraEnvs` key can be any name.
 
 Maps inside an entry (`agentLabels`) merge across files. **Lists** (`clusterTypes`,
 `nmstateLabelSelector`) are **replaced** by the later file.
 
 ## 5. Recipes
 
-The first three recipes edit the chart's `values.yaml`. The rest edit a cluster's file,
+The first four recipes edit the chart's `values.yaml`. The rest edit a cluster's file,
 `defaults/mces/infraenv/values-<cluster>.yaml`.
 
 **Add a flavor to the whole fleet.** Every MCE gets `c207-mtl-az1/2/3`, and every seed gets
@@ -146,6 +157,14 @@ infraEnvs:
 ```yaml
 infraEnvs:
   c210-mtl: { clusterTypes: [seed] }
+```
+
+**Add a flavor whose servers can't be zoned.** Every MCE and every seed gets one `c300-mtl`,
+with `redbull.io/flavor: c300` and `redbull.io/size: mtl` and no zone label. This is a current
+flavor, not a legacy one: it belongs in the fleet, so don't put it under `legacyInfraEnvs`.
+```yaml
+infraEnvs:
+  c300-mtl: { zoned: false }
 ```
 
 **Keep an old, unzoned InfraEnv that still holds hosts.** This keeps `c201-mtl` beside the
@@ -269,11 +288,14 @@ cluster; a wrong one would be applied, and possibly pruned. Each message starts 
 | `the InfraEnv: list is gone` | an old-style `InfraEnv:` list in some values file | move its entries to `infraEnvs` (zoned) or `legacyInfraEnvs` (legacy), and delete `InfraEnv:` |
 | `entry "X" is empty (null)` | a bare `X:` with nothing after it | write `X: {}`, or `X: { enabled: false }` to drop it |
 | `infraEnvs entry "X" is not named <flavor>-<size>` | a fleet key outside the convention | rename it, or move it to `legacyInfraEnvs` (unzoned) |
+| `infraEnvs entry "X" is zoned: false but sets agentLabels topology.kubernetes.io/zone` | a zone label on an unzoned fleet entry | remove the label, or drop `zoned: false` if the servers are zoned after all |
+| `zoned must be true or false` | `zoned: "false"` (quoted) or another non-boolean | write `zoned: false`, unquoted |
+| `legacyInfraEnvs entry "X" sets zoned` | `zoned` under `legacyInfraEnvs`, which is always unzoned | remove it; for a current flavor without a zone, use `infraEnvs.X: { zoned: false }` |
 | `infraEnvs entry "X" sets agentLabels topology.kubernetes.io/zone` | a zone label on a zoned entry, which renders one InfraEnv per zone, so one value would be wrong on the others | remove it; the chart sets it per InfraEnv. To put a single zone on one cluster, use a `legacyInfraEnvs` entry (§5) |
 | `sets redbull.io/site in agentLabels` | often a label copied from a live InfraEnv | remove it; the chart sets it from `site` |
-| `would be rendered twice` | two entries produce the same name (for example `legacyInfraEnvs.c201-mtl-az1` beside `infraEnvs.c201-mtl`) | rename one |
+| `would be rendered twice` | two entries produce the same name (for example `legacyInfraEnvs.c201-mtl-az1` beside `infraEnvs.c201-mtl`, or `legacyInfraEnvs.c300-mtl` beside `infraEnvs.c300-mtl: { zoned: false }`) | rename one, or drop the legacy entry if the fleet one replaces it |
 | `clusterTypes item "x" is not mce or seed` | a typo, or an unsupported cluster type | use `mce` and/or `seed` |
-| `has unknown field "x"` | a typo such as `enabeld`, or an old `zoned`/`legacy` field | fix the spelling (the message lists the known fields); whether an InfraEnv is zoned depends only on its map |
+| `has unknown field "x"` | a typo such as `enabeld`, or an old `legacy` field | fix the spelling (the message lists the known fields) |
 
 There is one mistake the chart **cannot** catch: `infraEnvs: { X: null }` in a values file
 outside the chart. Helm deletes that entry before the chart sees it, so `X` silently
@@ -287,7 +309,9 @@ disappears from that cluster. Use `infraEnvs: { X: { enabled: false } }` instead
   - changing `clusterTypes` or `zones`;
   - renaming a key;
   - moving a key from one map to the other (`c203-mtl` becomes `c203-mtl-az1/2/3`, or the
-    reverse).
+    reverse);
+  - changing `zoned` on a fleet entry (`c300-mtl` becomes `c300-mtl-az1/2/3`, or the reverse).
+    In the chart's `values.yaml` that happens on every cluster at once.
   
   On the next sync with prune, Argo deletes that InfraEnv (through its `ai-deprovision`
   finalizer), and with auto-sync that happens by itself. Check first that it holds no hosts:
@@ -300,7 +324,7 @@ disappears from that cluster. Use `infraEnvs: { X: { enabled: false } }` instead
 - **`infraEnvs` in a file every cluster reads changes the fleet everywhere.** For example,
   `defaults/mces/infraenv/values.yaml` applies to every MCE and seed of the sig. Fleet-wide
   changes belong in the chart; put per-cluster changes in that cluster's file.
-- **A seed renders whatever its file lists.** Seeds normally get zoned InfraEnvs only, but a
+- **A seed renders whatever its file lists.** Seeds normally get fleet InfraEnvs only, but a
   `legacyInfraEnvs` key in a seed's file, or in a file every cluster reads, renders on the seed too.
 - **Adopting an InfraEnv created by hand.** If you list an InfraEnv that wasn't created by this
   chart (for example one made with `oc apply`), Argo takes it over and rewrites its spec with
