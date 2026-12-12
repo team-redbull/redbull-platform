@@ -158,9 +158,9 @@ the air-gapped side.
    Docker: `CONTAINER_ENGINE=docker`) and internet; Linux, or macOS with its own bash 3.2. It
    reads the image list of that tag from GitHub:
    ```bash
-   ./pull-images.sh --ref kubevirt-stack/v4.22-1
+   ./pull-images.sh --ref kubevirt-stack/v4.22-2
    ```
-   It writes `kubevirt-stack-images-kubevirt-stack_v4.22-1/`: `images/<name>.tar`, one per
+   It writes `kubevirt-stack-images-kubevirt-stack_v4.22-2/`: `images/<name>.tar`, one per
    image (about 13 GB in all), plus `mapping.txt` and `image-content-sources.yaml`.
    Re-running resumes. Options: `./pull-images.sh --help`.
 
