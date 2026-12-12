@@ -136,8 +136,6 @@ mirror:
 # list for a multi-arch image). Never edit by hand; keep this section LAST in the file.
 imageDigests:
   "quay.io/kubevirt-ui/kubevirt-apiserver-proxy:v0.0.13": sha256:0ab2cab78f64cd146f00dfa5e9d57978b2d17ef94831c2776b9e6fb5471121b5
-  "quay.io/kubevirt-ui/kubevirt-plugin:v4.20.0": sha256:0b751cf8e97cbe453f00e139f32c0878065ccb08b286bb4719dc417f414eb4b7
-  "quay.io/kubevirt-ui/kubevirt-plugin:v4.21.0": sha256:a9273d9e69662320fc6677f51ee1b05f4c62528b8a83895f8f56849de3b8b9f2
   "quay.io/kubevirt-ui/kubevirt-plugin:v4.22.1": sha256:9a0183d08db45d34bfe8dfd007ac7c58d57cfb1c386d0fac6d0ea780ab4cb660
   "quay.io/kubevirt/cdi-apiserver:v1.66.1": sha256:98b71040e0e8de9397b57b4998641d4d3ea248fc300253b23085838990c4d241
   "quay.io/kubevirt/cdi-cloner:v1.66.1": sha256:febbe8b265bb6fcf7ab743b780069fbae4a0531119933026de59545ad1bfc7a3
@@ -160,6 +158,4 @@ imageDigests:
   "quay.io/kubevirt/virt-synchronization-controller:v1.9.1": sha256:5f3da789a7b7a4febb1ece9f4a085ceb73aabcd468af84563ea7b6809341eb10
   "quay.io/kubevirt/virt-template-apiserver:v0.2.3": sha256:27defde24b4a4705d6096a86d134df0dc324243b56be8f0c057e1882c6da338b
   "quay.io/kubevirt/virt-template-controller:v0.2.3": sha256:b45ac55de5fc9dbbee14974b45718c41eaed4d4979f92677dab3500598e33d22
-  "quay.io/okd/scos-content:4.20.0-okd-scos.17-cli": sha256:9028017f0a45e7a32f532bfe4b173a7d9d9dc9fd00361a10557f8e21f02eea9c
-  "quay.io/okd/scos-content:4.21.0-okd-scos.12-cli": sha256:24c90b37d65ae20fb14c97380cced7e7a36da4b80259b596369b0b849ceb869a
   "quay.io/okd/scos-content:4.22.0-okd-scos.10-cli": sha256:d88c470575302ef7d29a80cbc77fe9b1636801ff08b3db562795fc976a062029

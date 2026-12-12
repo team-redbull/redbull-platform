@@ -567,9 +567,10 @@ var, `imageEnv`), and the chart's own images resolve through `files/upstream/dig
 the guest refuses user-created IDMS/ITMS (an HCCO ValidatingAdmissionPolicy), and the one
 mirror API, HostedCluster `imageContentSources`, becomes an IDMS, which redirects digest pulls
 only. A single tag reference is an image the air-gapped cluster can never pull. The console
-plugin and `oc` are picked per OpenShift minor from `.Capabilities.KubeVersion` (Argo CD passes
-the destination cluster's), so a plain `helm template` needs `--kube-version`. The chart's
-README ("Air-gapped", "OpenShift minors", "Releases") has the procedure.
+plugin and `oc` are plain values for the fleet's one OpenShift version (4.22, the minimum); an
+earlier per-minor table picked from `.Capabilities.KubeVersion` was removed on purpose, because
+`4.N = Kubernetes 1.(N+13)` is a guess that does not carry to OpenShift 5. The chart's README
+("Air-gapped", "OpenShift version", "Releases") has the procedure.
 
 ## Verifying a chart before pushing: `helm template` is not enough
 

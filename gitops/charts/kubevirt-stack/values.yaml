@@ -257,33 +257,15 @@ consolePlugin:
   # files/upstream/digests.yaml (pinned by ./vendor.py --update-sums); `digest:` on an image map
   # overrides it. A tag with neither fails the render: a tag pull would never reach the mirror.
   #
-  # The plugin and `oc` follow the cluster's OpenShift minor, nothing else does. One row per
-  # minor the fleet runs; the row is picked by itself from the cluster's Kubernetes version,
-  # which Argo CD passes to the render (OpenShift 4.N runs Kubernetes 1.(N+13)), so a cluster
-  # moving from 4.20 to 4.22 moves its plugin with no values change. A minor with no row fails
-  # the render. Adding a minor: add its row, run ./vendor.py --update-sums, mirror the two new
-  # images (files/upstream/mirror/mapping-<minor>.txt).
-  #   plugin  kubevirt-ui/kubevirt-plugin tag, the newest v4.N.x (built and tested against
-  #           console 4.N, although it declares console >= 4.17)
-  #   cli     tag of an OKD release's `cli` image (quay.io/okd/scos-content:<release>-cli), for
-  #           the register Job (`oc` skew policy is +/-1): the newest 4.N.x-okd-scos.M release.
-  #           NOT quay.io/openshift/origin-cli:4.N: that tag is rebuilt in place and quay deletes
-  #           a superseded digest within days, so its pin would stop resolving. A release's tag
-  #           is pushed once and kept (4.20.0-okd-scos.0 from 2025-09 still resolves).
-  # Keys are quoted strings ("4.20"): unquoted, YAML reads 4.20 as the number 4.2.
-  byOpenShift:
-    "4.20": {plugin: v4.20.0, cli: 4.20.0-okd-scos.17-cli}
-    "4.21": {plugin: v4.21.0, cli: 4.21.0-okd-scos.12-cli}
-    "4.22": {plugin: v4.22.1, cli: 4.22.0-okd-scos.10-cli}
-  # "" = from the cluster's Kubernetes version (above). Set it only to force a minor, or for a
-  # render that does not know the cluster (plain `helm template`; README, Upgrading step 5).
-  # Quote it: "4.20".
-  openshiftMinor: ""
+  #
+  # The plugin and `oc` are the only images that follow the OpenShift version, and they are set
+  # for the fleet's one version (4.22, the minimum for kubevirt-stack). Moving the fleet to a
+  # new OpenShift version means a chart release with both tags bumped (README, Upgrading step 4).
   image:
     repository: quay.io/kubevirt-ui/kubevirt-plugin
-    # "" = byOpenShift.<minor>.plugin. A tag here wins for every minor (and needs a pinned
-    # digest, or `digest:`).
-    tag: ""
+    # The newest v4.N.x for the fleet's OpenShift 4.N (built and tested against console 4.N,
+    # although it declares console >= 4.17).
+    tag: v4.22.1
     digest: ""
   replicas: 2
   proxy:
@@ -330,10 +312,14 @@ consolePlugin:
   # never removes the entry (HyperConverged did not either).
   register:
     enabled: true
-    # Any image with `oc`. "" = byOpenShift.<minor>.cli, the cluster's own minor.
+    # Any image with `oc` (skew policy +/-1 minor): the `cli` image of an OKD release,
+    # quay.io/okd/scos-content:<release>-cli, the newest 4.N.x-okd-scos.M of the fleet's 4.N.
+    # NOT quay.io/openshift/origin-cli:4.N: that tag is rebuilt in place and quay deletes a
+    # superseded digest within days, so its pin would stop resolving. A release's tag is
+    # pushed once and kept (4.20.0-okd-scos.0 from 2025-09 still resolves).
     image:
       repository: quay.io/okd/scos-content
-      tag: ""
+      tag: 4.22.0-okd-scos.10-cli
       digest: ""
 
 # ── Monitoring ───────────────────────────────────────────────────────────────────────

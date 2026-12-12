@@ -28,13 +28,13 @@ openshift-cnv
 {{/*
 An image as repository@sha256:<digest>, never by tag: the air-gapped KV clusters are hosted
 clusters, whose only mirror API (HostedCluster imageContentSources) redirects digest pulls only.
-Takes a dict: root (the chart's root context), image (a values map: repository, tag, digest) and
-tag (used when image.tag is empty). The digest is image.digest, else the one pinned for
+Takes a dict: root (the chart's root context) and image (a values map: repository, tag, digest).
+The digest is image.digest, else the one pinned for
 repository:tag in files/upstream/digests.yaml (vendor.py). Neither fails the render.
 */}}
 {{- define "kvstack.image" -}}
 {{- $img := .image -}}
-{{- $tag := toString ($img.tag | default .tag | default "") -}}
+{{- $tag := toString ($img.tag | default "") -}}
 {{- $digest := toString ($img.digest | default "") -}}
 {{- if not $digest -}}
 {{- $pins := fromYaml (.root.Files.Get "files/upstream/digests.yaml") | default dict -}}
@@ -44,25 +44,6 @@ repository:tag in files/upstream/digests.yaml (vendor.py). Neither fails the ren
 {{- fail (printf "image %s:%s has no pinned digest (a tag pull never reaches the air-gapped mirror): run ./vendor.py --update-sums, or set the image's digest: in values" $img.repository $tag) -}}
 {{- end -}}
 {{- printf "%s@%s" $img.repository $digest -}}
-{{- end }}
-
-{{/*
-The OpenShift minor ("4.N") the console plugin and `oc` images follow: consolePlugin.openshiftMinor,
-else the cluster's own, from the Kubernetes version the render runs with (Argo CD passes the
-destination cluster's; OpenShift 4.N runs Kubernetes 1.(N+13)). Fails without a
-consolePlugin.byOpenShift row for it.
-*/}}
-{{- define "kvstack.openshiftMinor" -}}
-{{- $cp := .Values.consolePlugin -}}
-{{- $minor := toString ($cp.openshiftMinor | default "") -}}
-{{- if not $minor -}}
-{{- $kube := regexReplaceAll "[^0-9]" (toString .Capabilities.KubeVersion.Minor) "" -}}
-{{- $minor = printf "4.%d" (sub (atoi $kube) 13) -}}
-{{- end -}}
-{{- if not (hasKey ($cp.byOpenShift | default dict) $minor) -}}
-{{- fail (printf "OpenShift %s (rendering for Kubernetes %s) has no row in consolePlugin.byOpenShift: add one and run ./vendor.py --update-sums. A render outside Argo CD must name the cluster's version: --kube-version, or consolePlugin.openshiftMinor" $minor .Capabilities.KubeVersion.Version) -}}
-{{- end -}}
-{{- $minor -}}
 {{- end }}
 
 {{/*

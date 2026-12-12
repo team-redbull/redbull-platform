@@ -38,17 +38,7 @@ quay.io/kubevirt/kubemacpool@sha256:d009c4829af2a3b46f70d54687075aa401d216c27fd9
 quay.io/kubevirt/macvtap-cni@sha256:aee6d9beb458fa76b0eab34335e2b528ad9eaff74b87be2fd62658ba77cbfa87
 registry.k8s.io/coredns/coredns@sha256:a0ead06651cf580044aeb0a0feba63591858fb2e43ade8c9dea45a6a89ae7e5e
 
-# this chart's own templates, every OpenShift minor (values.yaml)
+# this chart's own templates (values.yaml)
 quay.io/kubevirt-ui/kubevirt-apiserver-proxy@sha256:0ab2cab78f64cd146f00dfa5e9d57978b2d17ef94831c2776b9e6fb5471121b5
-
-# OpenShift 4.20 only: console plugin and oc (values.yaml consolePlugin.byOpenShift)
-quay.io/kubevirt-ui/kubevirt-plugin@sha256:0b751cf8e97cbe453f00e139f32c0878065ccb08b286bb4719dc417f414eb4b7
-quay.io/okd/scos-content@sha256:9028017f0a45e7a32f532bfe4b173a7d9d9dc9fd00361a10557f8e21f02eea9c
-
-# OpenShift 4.21 only: console plugin and oc (values.yaml consolePlugin.byOpenShift)
-quay.io/kubevirt-ui/kubevirt-plugin@sha256:a9273d9e69662320fc6677f51ee1b05f4c62528b8a83895f8f56849de3b8b9f2
-quay.io/okd/scos-content@sha256:24c90b37d65ae20fb14c97380cced7e7a36da4b80259b596369b0b849ceb869a
-
-# OpenShift 4.22 only: console plugin and oc (values.yaml consolePlugin.byOpenShift)
 quay.io/kubevirt-ui/kubevirt-plugin@sha256:9a0183d08db45d34bfe8dfd007ac7c58d57cfb1c386d0fac6d0ea780ab4cb660
 quay.io/okd/scos-content@sha256:d88c470575302ef7d29a80cbc77fe9b1636801ff08b3db562795fc976a062029
