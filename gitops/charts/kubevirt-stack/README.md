@@ -163,6 +163,13 @@ the air-gapped side.
    image (about 13 GB in all), plus `mapping.txt` and `image-content-sources.yaml`.
    Re-running resumes. Options: `./pull-images.sh --help`.
 
+   **A later release** (one image changed, or a few): run it for the new tag with `--out`
+   pointing at the folder you already have. It keeps every tar whose digest still matches,
+   saves only the new or changed ones, and lists them in `new-images.txt`; carry those tars
+   and the new `mapping.txt` across, and keep the old images in the mirror for clusters still
+   on the old release. The tars can travel one by one, any way that copies files: a file copy
+   never changes a digest, only `podman load`/`push` does.
+
    Each tar holds one image in skopeo's `dir:` format, all architectures, manifests byte for
    byte (skopeo runs inside podman, nothing to install). **Push them to the mirror only with
    a tool that keeps the digest**, to the destination in `mapping.txt` with `[FILLED]` as

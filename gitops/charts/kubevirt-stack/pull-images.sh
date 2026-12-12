@@ -33,7 +33,9 @@ Save every image kubevirt-stack at <git ref> can pull as images/<name>.tar under
   --out         output directory. Default: ./kubevirt-stack-images-<ref>.
   --mirror-dir  read the image list from this directory (a checkout's
                 $CHART_PATH/files/upstream/mirror) instead of GitHub.
-Re-running resumes: an image whose tar is already there is skipped.
+Re-running resumes: an image whose tar is already there with the right digest is skipped,
+so pointing --out at the folder of an earlier release downloads only what changed, and
+new-images.txt lists the tars this run wrote (the ones to carry across).
 
 Environment: GITHUB_TOKEN (optional, sent to the GitHub API), SKOPEO_IMAGE (default
 $SKOPEO_IMAGE), CONTAINER_ENGINE (podman; docker works too, it only runs skopeo), REPO,
@@ -44,6 +46,10 @@ EOF
 die() { echo "pull-images: $*" >&2; exit 1; }
 log() { echo "==> $*" >&2; }
 need() { for c in "$@"; do command -v "$c" >/dev/null || die "$c is required"; done; }
+# sha256 of stdin, as sha256:<hex> (sha256sum on Linux, shasum on older macOS).
+sha() { { command -v sha256sum >/dev/null && sha256sum || shasum -a 256; } | sed 's/^\([0-9a-f]*\).*/sha256:\1/'; }
+# The digest of a saved image: its manifest list, kept byte for byte in the tar.
+tar_digest() { tar -xOf "$1" "$2/manifest.json" 2>/dev/null | sha; }
 
 github() {  # $1 = path under the chart's mirror dir; the file on stdout
   local auth=()
@@ -85,7 +91,7 @@ done
 # named after the destination path and tag.
 lines=()
 while IFS= read -r line; do lines+=("$line"); done < <(grep -v -e '^#' -e '^[[:space:]]*$' "$out/mapping.txt")
-total=${#lines[@]} n=0
+total=${#lines[@]} n=0 new=()
 ((total)) || die "$out/mapping.txt lists no images"
 for line in "${lines[@]}"; do
   src=${line%%=*} dest=${line#*=}
@@ -94,8 +100,12 @@ for line in "${lines[@]}"; do
   name=${name//[\/:]/_}
   n=$((n + 1))
   if [[ -s $out/images/$name.tar ]]; then
-    log "[$n/$total] $name: already saved"
-    continue
+    # Same name is not enough: a release can re-pin the same tag to another digest.
+    if [[ $(tar_digest "$out/images/$name.tar" "$name") == "${src#*@}" ]]; then
+      log "[$n/$total] $name: already saved"
+      continue
+    fi
+    log "[$n/$total] $name: saved tar has another digest, saving it again"
   fi
   log "[$n/$total] $src"
   rm -rf "${work:?}/$name"
@@ -107,6 +117,12 @@ for line in "${lines[@]}"; do
   tar -C "$work" -cf "$out/images/$name.tar.partial" "$name"
   mv "$out/images/$name.tar.partial" "$out/images/$name.tar"
   rm -rf "${work:?}/$name"
+  new+=("images/$name.tar")
 done
 rmdir "$work" 2>/dev/null || true
-log "saved $total images: $out ($(du -sh "$out" | cut -f1))"
+: > "$out/new-images.txt"
+log "$total images in $out ($(du -sh "$out" | cut -f1)), ${#new[@]} written by this run (new-images.txt)"
+if ((${#new[@]})); then
+  printf '%s\n' "${new[@]}" > "$out/new-images.txt"
+  printf '    %s\n' "${new[@]}" >&2
+fi
