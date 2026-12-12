@@ -94,14 +94,14 @@ Every version change goes through `upstream.yaml`, never through `files/`.
 virt-operator moves every running VM onto the new launcher (`workloadUpdateStrategy`,
 method `Evict`). With `evictionStrategy: LiveMigrate` that is a live migration where the VM
 can migrate, and a shutdown otherwise (a VM with `runStrategy: Always` then starts again).
-The 1.8.4 to 1.9.1 rehearsal ran with no VMs running. The 0.5.0 to 0.6.0 move (every image
+The 1.8.4 to 1.9.1 rehearsal ran with no VMs running. The 0.5.0 to 4.22.0 move (every image
 reference changed to a digest) did run it on the lab, with three containerDisk VMs running on
 the control-plane node: all three were live-migrated to workers (`kubevirt-evacuation-*`
 migrations, Succeeded) with no restart. On clusters whose VMs are hosted-cluster workers,
 rehearse it with such VMs running first.
 
 Changing an image's digest is a workload update too: moving from a chart that pulled tags
-(0.5.0 and older) to the digest-pinned 0.6.0 changes every image reference, so it moves every
+(0.5.0 and older) to the digest-pinned 4.22.0 changes every image reference, so it moves every
 running VM onto the "new" launcher exactly like a KubeVirt upgrade, although the images are
 the same.
 
@@ -111,19 +111,26 @@ checks against the pinned digests and does not ask the registries again.
 
 ## OpenShift version
 
-The fleet runs one OpenShift version, and **4.22 is the minimum** for kubevirt-stack. Only
-two images depend on it: the console plugin (`consolePlugin.image.tag`, built and tested per
-console version) and `oc` in the registration Job (`consolePlugin.register.image.tag`, `oc`
-supports +/-1 minor). Both are plain values pinned for 4.22; KubeVirt, CDI and network-addons
-do not depend on the OpenShift version at all.
+Every release is for **one OpenShift version**, which its version number names: `4.22.x` is
+for OpenShift 4.22 ([Releases](#releases)). 4.22 is the minimum for kubevirt-stack. Only two
+images depend on the OpenShift version: the console plugin (`consolePlugin.image.tag`, built
+and tested per console version) and `oc` in the registration Job
+(`consolePlugin.register.image.tag`, `oc` supports +/-1 minor). KubeVirt, CDI and
+network-addons do not, but KubeVirt must support the cluster's Kubernetes version.
 
-Moving the fleet to a new OpenShift version (4.23, or 5.x) is a chart release: set both tags
-to that version's (the newest plugin `vX.Y.z`, the newest OKD `X.Y.0-okd-scos.M-cli`), run
-`./vendor.py --update-sums`, mirror the two new images. While the fleet is mixed, a cluster
-already upgraded can take the new plugin ahead of the release in its day2 values,
-`consolePlugin.image.tag` plus `consolePlugin.image.digest` (a tag with no pinned digest
-fails the render). The plugin is the console's UI only: a version mismatch can break the
-Virtualization pages, never a running VM.
+Moving to a new OpenShift version (4.23, or 5.x):
+
+1. Within the current line, release a KubeVirt that supports the new version's Kubernetes as
+   well as the current one (Upgrading, above). A cluster keeps its old release from its
+   OpenShift upgrade until its day2 `targetRevision` moves, so that release must already run
+   on the new Kubernetes.
+2. Start the new line on `main`: `version` `X.Y.0` in `Chart.yaml`, both tags set to that
+   version's (the newest plugin `vX.Y.z`, the newest OKD `X.Y.0-okd-scos.M-cli`),
+   `./vendor.py --update-sums`, the usual checks, tag `kubevirt-stack/vX.Y.0`, carry its images
+   across.
+3. Per cluster: upgrade OpenShift, then move its `targetRevision` to the new line's tag. The
+   plugin is the console's UI only: until then a mismatch can break the Virtualization pages,
+   never a running VM.
 
 ## Air-gapped (hosted KV clusters)
 
@@ -149,9 +156,9 @@ the air-gapped side.
 1. **Save the images** with [`airgap-images.sh`](airgap-images.sh), on a Linux machine with
    podman and internet. It reads the image lists of that tag from GitHub:
    ```bash
-   ./airgap-images.sh --ref kubevirt-stack/v0.6.0
+   ./airgap-images.sh --ref kubevirt-stack/v4.22.0
    ```
-   It writes `kubevirt-stack-images-kubevirt-stack_v0.6.0/`: `images/<name>.tar`, one per
+   It writes `kubevirt-stack-images-kubevirt-stack_v4.22.0/`: `images/<name>.tar`, one per
    image (about 13 GB in all), plus `mapping.txt` and `image-content-sources.yaml`.
    Re-running resumes. Options: `./airgap-images.sh --help`.
 
@@ -175,24 +182,27 @@ needs only step 1.
 
 ## Releases
 
-A release is a git tag on `main` in this repo, `kubevirt-stack/vX.Y.Z` (`version` in
-`Chart.yaml`), the same `<chart>/vX.Y.Z` form CI uses for the other charts. It marks what was
-tested, and it is immutable. Publishing it is what "Installing it with day2" below describes:
-copy this folder, at that tag, to the day2 chart repo and tag it `vX.Y.Z` there; day2's
-`targetRevision` names that tag. Moving a version to the air-gapped side means the chart repo
-at that tag; its images go across with `airgap-images.sh --ref kubevirt-stack/vX.Y.Z`,
-which reads that tag's image list (`.helmignore` keeps the list and the script out of the
-packaged chart, not out of the folder).
+A release is a git tag in this repo, `kubevirt-stack/vX.Y.Z` (`version` in `Chart.yaml`),
+the same `<chart>/vX.Y.Z` form CI uses for the other charts. It marks what was tested, and it
+is immutable. The version reads `<OpenShift major>.<OpenShift minor>.<revision>`:
 
-The tag is the chart's version, not the OpenShift version: a release names one KubeVirt set
-and one console plugin, for the fleet's OpenShift version ([OpenShift version](#openshift-version)).
+- `X.Y` is the OpenShift version the release is for ([OpenShift version](#openshift-version)).
+  `4.22.0` was the first, the move to digest-pinned images (0.5.0 before it).
+- `Z` goes up with every other change: a KubeVirt/CDI/network-addons upgrade, a fix, a value.
+  A day2 `targetRevision` therefore shows a cluster's OpenShift version at a glance.
 
-A **release branch** is for one case only: a KubeVirt line that must be maintained in
-parallel, because some clusters cannot move to the next one yet (for example a KubeVirt
-minor that drops the Kubernetes version of an OpenShift version still in the fleet). Name it
-after the KubeVirt line, `kubevirt-stack/release-1.9`, protect it, and cut its tags from it.
-Protecting the `kubevirt-stack/v*` tags against deletion and moves is a GitHub ruleset
-(repository settings, an admin's job).
+Publishing a release is what "Installing it with day2" below describes: copy this folder, at
+that tag, to the day2 chart repo and tag it `vX.Y.Z` there; day2's `targetRevision` names that
+tag. Moving a release to the air-gapped side means the chart repo at that tag; its images go
+across with `airgap-images.sh --ref kubevirt-stack/vX.Y.Z`, which reads that tag's image list
+(`.helmignore` keeps the list and the script out of the packaged chart, not out of the folder).
+
+`main` carries the newest OpenShift version's line. A **release branch** is only for an older
+line that still needs releases while the fleet is mixed (some clusters on 4.22, others already
+on 5.0, and a fix both need): cut `kubevirt-stack/release-4.22` from that line's last tag,
+protect it, and release `4.22.Z` from it. Delete it once no cluster runs that version.
+Protecting the branches and the `kubevirt-stack/v*` tags against deletion and moves is a
+GitHub ruleset (repository settings, an admin's job).
 
 ## Installing it with day2
 
@@ -319,7 +329,6 @@ put them in the cluster's shared `values.yaml`, which every chart on that cluste
 | `vmBridge.enabled` | `true` | `false`: no kubernetes-nmstate, or no dedicated VM NIC (drops the NAD too) |
 | `vmBridge.ports` / `copyMacFrom` / `mtu` | `bond0`, `bond0`, `9000` | the VM uplink has another name, or the switch carries another MTU |
 | `networkAddons.macPrefix` | unset: computed from `global.cluster.name` | it collides with another cluster's range (`check_mac_ranges.py`, below) |
-| `consolePlugin.image.tag` + `.digest` | the fleet's OpenShift version (4.22) | the cluster already runs the next OpenShift version, ahead of the chart release ([OpenShift version](#openshift-version)) |
 
 `macPrefix` can never be a fleet value: it is the cluster's own MAC range, and one value for
 every cluster is exactly the collision it prevents.

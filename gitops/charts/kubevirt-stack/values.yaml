@@ -259,8 +259,10 @@ consolePlugin:
   #
   #
   # The plugin and `oc` are the only images that follow the OpenShift version, and they are set
-  # for the fleet's one version (4.22, the minimum for kubevirt-stack). Moving the fleet to a
-  # new OpenShift version means a chart release with both tags bumped (README, Upgrading step 4).
+  # for the one version this release is for: the first two numbers of Chart.yaml `version`
+  # (4.22, the minimum for kubevirt-stack). A new OpenShift version is a new release line with
+  # both tags bumped (README, OpenShift version). Never override them per cluster: move the
+  # cluster's targetRevision to the line of its OpenShift version instead.
   image:
     repository: quay.io/kubevirt-ui/kubevirt-plugin
     # The newest v4.N.x for the fleet's OpenShift 4.N (built and tested against console 4.N,

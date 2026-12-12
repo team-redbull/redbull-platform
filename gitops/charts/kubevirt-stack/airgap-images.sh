@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # airgap-images.sh: save kubevirt-stack's images as tar files, with podman, for the air gap.
 #
-#   ./airgap-images.sh --ref kubevirt-stack/v0.6.0
+#   ./airgap-images.sh --ref kubevirt-stack/v4.22.0
 #
 # Runs on Linux with podman and curl. Reads the chart's image lists at that git ref from GitHub
 # and writes a directory with one tar per image (images/), the image list (mapping.txt:
@@ -59,7 +59,7 @@ while (($#)); do
     *) usage >&2; die "unknown option $1" ;;
   esac
 done
-[[ -n $ref ]] || { usage >&2; die "--ref is required (e.g. kubevirt-stack/v0.6.0)"; }
+[[ -n $ref ]] || { usage >&2; die "--ref is required (e.g. kubevirt-stack/v4.22.0)"; }
 need podman tar
 [[ -n $mirror_dir ]] || need curl
 out=${out:-./kubevirt-stack-images-${ref//\//_}}
