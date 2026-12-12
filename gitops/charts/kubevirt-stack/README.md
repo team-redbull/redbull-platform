@@ -26,7 +26,7 @@ cluster needs only digest mirrors; see [Air-gapped](#air-gapped-hosted-kv-cluste
 - `files/upstream/digests.yaml`, `files/upstream/mirror/`: also written by `vendor.py`. The
   digests the templates render, and the image lists and day1 lines for the air-gapped side
   ([Air-gapped](#air-gapped-hosted-kv-clusters)).
-- `airgap-images.sh`: saves the images as tar files, with podman, for the air gap.
+- `pull-images.sh`: saves the images as tar files, with podman, for the air gap.
 - `templates/`: everything HCO used to create on top. `settings.yaml` holds the three
   operators' settings objects (KubeVirt, CDI, NetworkAddonsConfig), whose specs are
   plain values. The other templates are the console plugin and its registration Job, the
@@ -153,14 +153,15 @@ edited, and the same chart runs connected or air-gapped.
 (`upstream.yaml`, `mirror`); `[FILLED]` stays in git and becomes the registry host only on
 the air-gapped side.
 
-1. **Save the images** with [`airgap-images.sh`](airgap-images.sh), on a Linux machine with
-   podman and internet. It reads the image lists of that tag from GitHub:
+1. **Save the images** with [`pull-images.sh`](pull-images.sh), on a machine with podman (or
+   Docker: `CONTAINER_ENGINE=docker`) and internet; Linux, or macOS with its own bash 3.2. It
+   reads the image list of that tag from GitHub:
    ```bash
-   ./airgap-images.sh --ref kubevirt-stack/v4.22-1
+   ./pull-images.sh --ref kubevirt-stack/v4.22-1
    ```
    It writes `kubevirt-stack-images-kubevirt-stack_v4.22-1/`: `images/<name>.tar`, one per
    image (about 13 GB in all), plus `mapping.txt` and `image-content-sources.yaml`.
-   Re-running resumes. Options: `./airgap-images.sh --help`.
+   Re-running resumes. Options: `./pull-images.sh --help`.
 
    Each tar holds one image in skopeo's `dir:` format, all architectures, manifests byte for
    byte (skopeo runs inside podman, nothing to install). **Push them to the mirror only with
@@ -201,7 +202,7 @@ is immutable. The version reads `<OpenShift major>.<OpenShift minor>-<revision>`
 Publishing a release is what "Installing it with day2" below describes: copy this folder, at
 that tag, to the day2 chart repo and tag it `vX.Y-N` there; day2's `targetRevision` names that
 tag. Moving a release to the air-gapped side means the chart repo at that tag; its images go
-across with `airgap-images.sh --ref kubevirt-stack/vX.Y-N`, which reads that tag's image list
+across with `pull-images.sh --ref kubevirt-stack/vX.Y-N`, which reads that tag's image list
 (`.helmignore` keeps the list and the script out of the packaged chart, not out of the folder).
 
 `main` carries the newest OpenShift version's line. A **release branch** is only for an older

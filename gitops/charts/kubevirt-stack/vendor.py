@@ -266,7 +266,7 @@ def mirror_repo(image_repo: str, mirror: dict) -> str:
 
 def write_mirror(out: pathlib.Path, mirror: dict, images: list[str], tags: dict[str, str]) -> None:
     """files/upstream/mirror/: the day1 imageContentSources snippet, and the mapping
-    airgap-images.sh carries across the air gap."""
+    pull-images.sh carries across the air gap."""
     target = out / "mirror"
     target.mkdir(parents=True, exist_ok=True)
     owner: dict[str, str] = {}
@@ -286,7 +286,7 @@ def write_mirror(out: pathlib.Path, mirror: dict, images: list[str], tags: dict[
         ics += [f"- source: {source}", "  mirrors:", f"  - \"{mirror['root']}/{mirror['sources'][source]}\""]
     (target / "image-content-sources.yaml").write_text("\n".join(ics) + "\n")
 
-    mapping = [f"# Every image of the chart. Read by airgap-images.sh: source=mirror, where {host}",
+    mapping = [f"# Every image of the chart. Read by pull-images.sh: source=mirror, where {host}",
                "# is the mirror registry's host.",
                "# The source digest is what the chart pulls; the destination tag only keeps the",
                "# manifest safe from a registry's cleanup of untagged manifests.",

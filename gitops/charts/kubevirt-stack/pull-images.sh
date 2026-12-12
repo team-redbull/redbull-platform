@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# airgap-images.sh: save kubevirt-stack's images as tar files, with podman, for the air gap.
+# pull-images.sh: save kubevirt-stack's images as tar files, with podman, for the air gap.
 #
-#   ./airgap-images.sh --ref kubevirt-stack/v4.22-1
+#   ./pull-images.sh --ref kubevirt-stack/v4.22-1
 #
 # Runs on Linux with podman and curl. Reads the chart's image lists at that git ref from GitHub
 # and writes a directory with one tar per image (images/), the image list (mapping.txt:
@@ -15,12 +15,14 @@
 # under another digest and each pull would miss it. skopeo runs inside podman here, so it
 # needs no install.
 #
-# Run `./airgap-images.sh --help` for the options.
+# Run `./pull-images.sh --help` for the options.
 set -euo pipefail
 
 REPO=${REPO:-team-redbull/redbull-platform}
 CHART_PATH=${CHART_PATH:-gitops/charts/kubevirt-stack}
 SKOPEO_IMAGE=${SKOPEO_IMAGE:-quay.io/skopeo/stable:v1.25.1}
+ENGINE=${CONTAINER_ENGINE:-podman}
+export COPYFILE_DISABLE=1  # macOS tar: no ._ AppleDouble files in the tars
 
 usage() {
   cat <<EOF
@@ -34,11 +36,12 @@ Save every image kubevirt-stack at <git ref> can pull as images/<name>.tar under
 Re-running resumes: an image whose tar is already there is skipped.
 
 Environment: GITHUB_TOKEN (optional, sent to the GitHub API), SKOPEO_IMAGE (default
-$SKOPEO_IMAGE), REPO, CHART_PATH.
+$SKOPEO_IMAGE), CONTAINER_ENGINE (podman; docker works too, it only runs skopeo), REPO,
+CHART_PATH.
 EOF
 }
 
-die() { echo "airgap-images: $*" >&2; exit 1; }
+die() { echo "pull-images: $*" >&2; exit 1; }
 log() { echo "==> $*" >&2; }
 need() { for c in "$@"; do command -v "$c" >/dev/null || die "$c is required"; done; }
 
@@ -60,7 +63,9 @@ while (($#)); do
   esac
 done
 [[ -n $ref ]] || { usage >&2; die "--ref is required (e.g. kubevirt-stack/v4.22-1)"; }
-need podman tar
+need "$ENGINE" tar
+run_as=()  # docker runs as root, which would leave root-owned files; podman maps the user itself
+[[ $ENGINE != docker ]] || run_as=(--user "$(id -u):$(id -g)" -e HOME=/tmp)
 [[ -n $mirror_dir ]] || need curl
 out=${out:-./kubevirt-stack-images-${ref//\//_}}
 mkdir -p "$out/images" "$out/.work"
@@ -78,8 +83,10 @@ done
 
 # Each line: source@sha256:...=[FILLED]/redbull-docker/kubevirt-stack/<path>:<tag>. The tar is
 # named after the destination path and tag.
-mapfile -t lines < <(grep -v -e '^#' -e '^[[:space:]]*$' "$out/mapping.txt")
+lines=()
+while IFS= read -r line; do lines+=("$line"); done < <(grep -v -e '^#' -e '^[[:space:]]*$' "$out/mapping.txt")
 total=${#lines[@]} n=0
+((total)) || die "$out/mapping.txt lists no images"
 for line in "${lines[@]}"; do
   src=${line%%=*} dest=${line#*=}
   [[ $src == *@sha256:* && $dest == *:* ]] || die "not an image list line: $line"
@@ -94,7 +101,8 @@ for line in "${lines[@]}"; do
   rm -rf "${work:?}/$name"
   # Pulling by digest, skopeo checks the manifest list against it; --preserve-digests makes it
   # fail rather than write anything else.
-  podman run --rm --network host --security-opt label=disable -v "$work:/w" "$SKOPEO_IMAGE" \
+  "$ENGINE" run --rm --network host --security-opt label=disable ${run_as[@]+"${run_as[@]}"} \
+    -v "$work:/w" "$SKOPEO_IMAGE" \
     copy -q --all --preserve-digests --retry-times 3 "docker://$src" "dir:/w/$name"
   tar -C "$work" -cf "$out/images/$name.tar.partial" "$name"
   mv "$out/images/$name.tar.partial" "$out/images/$name.tar"

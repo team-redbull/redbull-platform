@@ -1,4 +1,4 @@
-# Every image of the chart. Read by airgap-images.sh: source=mirror, where [FILLED]
+# Every image of the chart. Read by pull-images.sh: source=mirror, where [FILLED]
 # is the mirror registry's host.
 # The source digest is what the chart pulls; the destination tag only keeps the
 # manifest safe from a registry's cleanup of untagged manifests.

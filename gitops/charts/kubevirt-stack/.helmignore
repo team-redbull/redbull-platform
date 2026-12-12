@@ -7,4 +7,4 @@ files/upstream/IMAGES.txt
 __pycache__/
 check_mac_ranges.py
 files/upstream/mirror/
-airgap-images.sh
+pull-images.sh
