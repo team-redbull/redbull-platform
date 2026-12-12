@@ -16,8 +16,16 @@
 #   replace          exact edits, as lists of whole lines ({version} is replaced); each `old`
 #                    must occur EXACTLY once or vendoring fails, so an upstream change can
 #                    never silently skip a patch
-#   runtimeImages    images the operator pulls at runtime that its manifest does not name
-#                    ({version} is replaced); listed in files/upstream/IMAGES.txt for the mirror
+#   imageEnv         env vars added to the operator (after `imageEnvAfter`, in `imageEnvAsset`),
+#                    one per image it pulls at runtime that its manifest does not name ({version}
+#                    is replaced). Not a list for the mirror: the operator is TOLD each image, so
+#                    each can be pinned by digest (below). An operator that only derives image
+#                    names from its own tag cannot be vendored here.
+#
+# Every tagged image (in the manifests, in imageEnv, and in values.yaml) is rendered as
+# repo@sha256:<digest>, from imageDigests at the end of this file. Why: the air-gapped KV
+# clusters are hosted clusters, and their only mirror API (HostedCluster imageContentSources)
+# redirects digest pulls only. `./vendor.py --update-sums` re-resolves every digest.
 
 components:
   kubevirt:
@@ -50,22 +58,28 @@ components:
         new:
           - "            weight: 100"
           - "        podAntiAffinity:"
-    runtimeImages:
-      - quay.io/kubevirt/virt-api:{version}
-      - quay.io/kubevirt/virt-controller:{version}
-      - quay.io/kubevirt/virt-handler:{version}
-      - quay.io/kubevirt/virt-launcher:{version}
-      - quay.io/kubevirt/virt-exportproxy:{version}
-      - quay.io/kubevirt/virt-exportserver:{version}
-      - quay.io/kubevirt/virt-synchronization-controller:{version}
-      - quay.io/kubevirt/sidecar-shim:{version}
-      - quay.io/kubevirt/pr-helper:{version}
-      - quay.io/kubevirt/libguestfs-tools:{version}
+    # virt-operator reads a full image ref per component from these (pkg/virt-operator/util/
+    # config.go, *ImageEnvName), instead of deriving `<registry>/<name>:<its own tag>`. HCO sets
+    # the same vars. On every KubeVirt bump re-check that list: a component missing here would be
+    # derived from virt-operator's own image, which is a digest, and fall back to the `latest` tag.
+    imageEnvAsset: kubevirt-operator.yaml
+    imageEnvAfter: VIRT_OPERATOR_IMAGE
+    imageEnv:
+      VIRT_API_IMAGE: quay.io/kubevirt/virt-api:{version}
+      VIRT_CONTROLLER_IMAGE: quay.io/kubevirt/virt-controller:{version}
+      VIRT_HANDLER_IMAGE: quay.io/kubevirt/virt-handler:{version}
+      VIRT_LAUNCHER_IMAGE: quay.io/kubevirt/virt-launcher:{version}
+      VIRT_EXPORTPROXY_IMAGE: quay.io/kubevirt/virt-exportproxy:{version}
+      VIRT_EXPORTSERVER_IMAGE: quay.io/kubevirt/virt-exportserver:{version}
+      VIRT_SYNCHRONIZATIONCONTROLLER_IMAGE: quay.io/kubevirt/virt-synchronization-controller:{version}
+      SIDECAR_SHIM_IMAGE: quay.io/kubevirt/sidecar-shim:{version}
+      PR_HELPER_IMAGE: quay.io/kubevirt/pr-helper:{version}
+      GS_IMAGE: quay.io/kubevirt/libguestfs-tools:{version}
       # virt-template (VM templates API): its own version, compiled into virt-operator. On
       # every KubeVirt bump, take it from kubevirt/kubevirt's hack/virt-template/default.sh
       # (`virt_template_version`) at the new tag.
-      - quay.io/kubevirt/virt-template-apiserver:v0.2.3
-      - quay.io/kubevirt/virt-template-controller:v0.2.3
+      VIRT_TEMPLATE_APISERVER_IMAGE: quay.io/kubevirt/virt-template-apiserver:v0.2.3
+      VIRT_TEMPLATE_CONTROLLER_IMAGE: quay.io/kubevirt/virt-template-controller:v0.2.3
 
   cdi:
     repo: kubevirt/containerized-data-importer
@@ -99,3 +113,54 @@ components:
       - name: operator.yaml
         sha256: 42192fe1d152343107ef55436c4d3647dcd7eeffbe5c26e45e60bf52117a6b6c
     namespace: cluster-network-addons
+
+# ── Mirror ──────────────────────────────────────────────────────────────────────────────
+# Where each image source lives in the air-gapped registry: <root>/<path>/<rest of the repo>.
+# The layout is what `oc mirror --v2 ... docker://<root>` writes (the source's registry host
+# dropped). vendor.py writes files/upstream/mirror/ from it and FAILS if an image has no source
+# here, or if two images would land in one mirror repository. Adding a source here means adding
+# its line to every KV cluster's day1 imageContentSources (README, Air-gapped).
+mirror:
+  # [FILLED] is the registry host: replaced by hand in the generated files, never here.
+  root: "[FILLED]/redbull-docker/kubevirt-stack"
+  sources:
+    quay.io/kubevirt: kubevirt
+    quay.io/kubevirt-ui: kubevirt-ui
+    # `oc` for the register Job (an OKD release's cli image; values.yaml, consolePlugin).
+    quay.io/okd/scos-content: okd/scos-content
+    ghcr.io/kubevirt: kubevirt
+    ghcr.io/k8snetworkplumbingwg: k8snetworkplumbingwg
+    registry.k8s.io/coredns: coredns
+
+# ── Image digests ───────────────────────────────────────────────────────────────────────
+# Written by `./vendor.py --update-sums` (the digest each tag pointed to then: the manifest
+# list for a multi-arch image). Never edit by hand; keep this section LAST in the file.
+imageDigests:
+  "quay.io/kubevirt-ui/kubevirt-apiserver-proxy:v0.0.13": sha256:0ab2cab78f64cd146f00dfa5e9d57978b2d17ef94831c2776b9e6fb5471121b5
+  "quay.io/kubevirt-ui/kubevirt-plugin:v4.20.0": sha256:0b751cf8e97cbe453f00e139f32c0878065ccb08b286bb4719dc417f414eb4b7
+  "quay.io/kubevirt-ui/kubevirt-plugin:v4.21.0": sha256:a9273d9e69662320fc6677f51ee1b05f4c62528b8a83895f8f56849de3b8b9f2
+  "quay.io/kubevirt-ui/kubevirt-plugin:v4.22.1": sha256:9a0183d08db45d34bfe8dfd007ac7c58d57cfb1c386d0fac6d0ea780ab4cb660
+  "quay.io/kubevirt/cdi-apiserver:v1.66.1": sha256:98b71040e0e8de9397b57b4998641d4d3ea248fc300253b23085838990c4d241
+  "quay.io/kubevirt/cdi-cloner:v1.66.1": sha256:febbe8b265bb6fcf7ab743b780069fbae4a0531119933026de59545ad1bfc7a3
+  "quay.io/kubevirt/cdi-controller:v1.66.1": sha256:0cbf467d04febc5d63b7682524e87be7d775b488cb8b5963706d2ebc3465a72f
+  "quay.io/kubevirt/cdi-importer:v1.66.1": sha256:e22b63872cd04da43c62ad8ebb73cac46958b6e759fcc347752ec2ace1df75f4
+  "quay.io/kubevirt/cdi-operator:v1.66.1": sha256:470b2997b87c152b2573cdb4a3feb2a7925f60602e16c052de94e8d765b97357
+  "quay.io/kubevirt/cdi-uploadproxy:v1.66.1": sha256:f2493c0b33140167135110561ff415b8344f33dd53e20b9c8fbdb288e43326c9
+  "quay.io/kubevirt/cdi-uploadserver:v1.66.1": sha256:d3a6b735efcc914a0c9679fa8f64ab3dda764f7997d53bcafa6e2944f123420a
+  "quay.io/kubevirt/cluster-network-addons-operator:v0.103.0": sha256:aa4807c1635af19091804e01ce4512e6c3dd1b8b408f92f0ac1c7a2c5a8a80a6
+  "quay.io/kubevirt/libguestfs-tools:v1.9.1": sha256:08df144de2a77ad8259f93df3dca7e13e73669651ce8fbe63f58c23e4fdd6427
+  "quay.io/kubevirt/pr-helper:v1.9.1": sha256:c7724681efa3297091d0ce0edf4fda52c062455fb83b76484499a46ae261f61d
+  "quay.io/kubevirt/sidecar-shim:v1.9.1": sha256:d48c6af64305c28de7e9a5509a11737b115cc0193f57f2a0f42faff85bebe5cd
+  "quay.io/kubevirt/virt-api:v1.9.1": sha256:d341c751dbe632d183989cce78203a888293e0e2a32719f32461bd6273322485
+  "quay.io/kubevirt/virt-controller:v1.9.1": sha256:75c94c787eec15458729848e00fe0b421ca8998c6219de8c2d3cae72ff0bd287
+  "quay.io/kubevirt/virt-exportproxy:v1.9.1": sha256:fe9a0a297e7b407c3a322c6f5fccba5313c668907c30cb0b80b8c51bcdea640a
+  "quay.io/kubevirt/virt-exportserver:v1.9.1": sha256:76c01dca74921eb5fd74d00b82e77a60d58e8213c72d84cc66a3bc92679690b8
+  "quay.io/kubevirt/virt-handler:v1.9.1": sha256:c23b635ea4aff7f0779c6c061c431da0469c7796255e6de90a5970236b5ea61b
+  "quay.io/kubevirt/virt-launcher:v1.9.1": sha256:53e6d12197761cda653201f82e295ac6098d689a58bc2c68df0970c248d61fa6
+  "quay.io/kubevirt/virt-operator:v1.9.1": sha256:a8adf7b772e9ce0bf7e2ce889910fc41ebadf552c9dbe843e9b86641e34f5df9
+  "quay.io/kubevirt/virt-synchronization-controller:v1.9.1": sha256:5f3da789a7b7a4febb1ece9f4a085ceb73aabcd468af84563ea7b6809341eb10
+  "quay.io/kubevirt/virt-template-apiserver:v0.2.3": sha256:27defde24b4a4705d6096a86d134df0dc324243b56be8f0c057e1882c6da338b
+  "quay.io/kubevirt/virt-template-controller:v0.2.3": sha256:b45ac55de5fc9dbbee14974b45718c41eaed4d4979f92677dab3500598e33d22
+  "quay.io/okd/scos-content:4.20.0-okd-scos.17-cli": sha256:9028017f0a45e7a32f532bfe4b173a7d9d9dc9fd00361a10557f8e21f02eea9c
+  "quay.io/okd/scos-content:4.21.0-okd-scos.12-cli": sha256:24c90b37d65ae20fb14c97380cced7e7a36da4b80259b596369b0b849ceb869a
+  "quay.io/okd/scos-content:4.22.0-okd-scos.10-cli": sha256:d88c470575302ef7d29a80cbc77fe9b1636801ff08b3db562795fc976a062029

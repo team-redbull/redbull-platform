@@ -74,7 +74,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: register
-          image: {{ include "kvstack.image" .Values.consolePlugin.register.image }}
+          image: {{ include "kvstack.image" (dict "root" . "image" .Values.consolePlugin.register.image "tag" (index .Values.consolePlugin.byOpenShift (include "kvstack.openshiftMinor" .)).cli) }}
           imagePullPolicy: IfNotPresent
           command: [/bin/bash, -c]
           args:

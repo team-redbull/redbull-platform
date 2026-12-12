@@ -13,6 +13,8 @@ the same open-source projects, without OLM:
 
 Pinned versions are in [`upstream.yaml`](upstream.yaml) and [`values.yaml`](values.yaml);
 every image the chart can pull is in [`files/upstream/IMAGES.txt`](files/upstream/IMAGES.txt).
+Every image is rendered **by digest** (`repo@sha256:…`), never by tag, so an air-gapped
+cluster needs only digest mirrors; see [Air-gapped](#air-gapped-hosted-kv-clusters).
 
 ## Layout
 
@@ -21,6 +23,9 @@ every image the chart can pull is in [`files/upstream/IMAGES.txt`](files/upstrea
 - `files/upstream/`: each project's own release manifests (operators, RBAC, CRDs), written by
   `vendor.py` and **never edited by hand**. Kept byte-for-byte apart from the declared edits,
   so `git diff files/` after an upgrade shows exactly what upstream changed.
+- `files/upstream/digests.yaml`, `files/upstream/mirror/`: also written by `vendor.py`. The
+  digests the templates render, and what the air-gapped side needs to mirror the images
+  ([Air-gapped](#air-gapped-hosted-kv-clusters)).
 - `templates/`: everything HCO used to create on top. `settings.yaml` holds the three
   operators' settings objects (KubeVirt, CDI, NetworkAddonsConfig), whose specs are
   plain values. The other templates are the console plugin and its registration Job, the
@@ -43,49 +48,169 @@ Every version change goes through `upstream.yaml`, never through `files/`.
 2. Change the `version`s in `upstream.yaml`, then:
    ```bash
    cd gitops/charts/kubevirt-stack
-   ./vendor.py --update-sums   # records the new assets' sha256, then vendors
+   ./vendor.py --update-sums   # records the new assets' sha256 and every image's digest, then vendors
    git diff --stat files/      # read what upstream changed
+   git diff upstream.yaml      # the digests that moved (imageDigests, at the end)
    ```
    If an edit no longer matches, `vendor.py` stops and names it. Update the edit's `old`
    lines from the new upstream text; never drop an edit to make it pass. The edits and
-   their reasons are in `upstream.yaml`.
+   their reasons are in `upstream.yaml`. On a KubeVirt bump, also re-check `imageEnv`
+   (`upstream.yaml`, kubevirt) against virt-operator's `*ImageEnvName` list: a component
+   missing there is derived from virt-operator's own image, a digest, and falls back to the
+   `latest` tag. `vendor.py` also stops on an image no `mirror.sources` entry covers (a new
+   registry or org upstream): add the source, and its line reaches every KV cluster's day1
+   file (Air-gapped).
 3. In `values.yaml`, re-check
    `kubevirt.spec.configuration.developerConfiguration.featureGates` against upstream's
    `pkg/virt-config/featuregate/{active,inactive}.go`, because KubeVirt rejects gates it
    no longer knows.
-4. The console plugin follows the **OpenShift console**, not KubeVirt. When the cluster
-   moves to OCP 4.N, set `consolePlugin.image.tag` to the newest `v4.N.x` and
-   `consolePlugin.register.image.tag` to `4.N`. Take `consolePlugin.proxy.image.tag` from
-   the same HCO release, unless `values.yaml` says why not (it does for v0.0.14), and after
-   the sync read the proxy's log: a TLS error there breaks every VM list in the console,
-   while the plugin itself still loads. While the fleet runs mixed OCP minors, a cluster
-   ahead or behind sets `consolePlugin.image.tag` in its own day2 values.
+4. The console plugin and `oc` follow the **OpenShift minor**, not KubeVirt:
+   `consolePlugin.byOpenShift` has one row per minor the fleet runs, and each cluster gets
+   its own minor's row by itself (see [OpenShift minors](#openshift-minors)). A new minor
+   in the fleet is a new row (the newest `v4.N.x` plugin, the newest OKD `4.N.0-okd-scos.M-cli`), then
+   `./vendor.py --update-sums`. Take `consolePlugin.proxy.image.tag` from the same HCO
+   release, unless `values.yaml` says why not (it does for v0.0.14), and after the sync read
+   the proxy's log: a TLS error there breaks every VM list in the console, while the plugin
+   itself still loads.
 5. Render and dry-run against a real cluster (repo CLAUDE.md, "Verifying a chart"):
    ```bash
    helm template kubevirt-stack gitops/charts/kubevirt-stack -n openshift-cnv \
+     --kube-version "$(oc version -o json | jq -r .serverVersion.gitVersion)" \
      --set global.cluster.name=<cluster> [-f <the cluster's day2 kubevirt-stack/values.yaml>] \
      | oc apply --dry-run=server -f -
    ```
-6. Air-gapped: add `files/upstream/IMAGES.txt` to the mirror's `additionalImages`. The
-   operators reference images by tag, so the mirror needs a tag-based mirror set
-   (ImageTagMirrorSet), not only a digest one. `runtimeImages` in `upstream.yaml` is kept
-   by hand, so after a sync compare it with what really runs. Do it while a VM is running
-   and a DataVolume is importing, so their pods' images are included:
+   `--kube-version` is the cluster's: it picks the plugin and `oc` for its OpenShift minor.
+   Without it Helm assumes its own default Kubernetes version and the render fails.
+6. Air-gapped: mirror the new images ([Air-gapped](#air-gapped-hosted-kv-clusters)). After a
+   sync, compare what really runs with `IMAGES.txt`. Do it while a VM is running and a
+   DataVolume is importing, so their pods' images are included, and check the specs of what
+   is not running yet:
    ```bash
    { oc -n openshift-cnv get pods -o json; oc get pods -A -l kubevirt.io=virt-launcher -o json; } |
      jq -r '.items[].spec|((.containers//[])+(.initContainers//[]))[].image' | sort -u |
      comm -23 - <(grep -v '^#' files/upstream/IMAGES.txt | sort -u)   # expect nothing
+   oc -n openshift-cnv get deploy,ds,job -o yaml |
+     grep -E '(quay|ghcr)\.io|registry\.k8s\.io' | grep -v '@sha256:'      # expect nothing
    ```
+7. Tag the release (see [Releases](#releases)).
 
 **Running VMs during an upgrade.** After the new virt-handler and virt-launcher roll out,
 virt-operator moves every running VM onto the new launcher (`workloadUpdateStrategy`,
 method `Evict`). With `evictionStrategy: LiveMigrate` that is a live migration where the VM
 can migrate, and a shutdown otherwise (a VM with `runStrategy: Always` then starts again).
-The 1.8.4 to 1.9.1 rehearsal ran with no VMs running, so this path is not proven yet. On
-clusters whose VMs are hosted-cluster workers, rehearse it with VMs running first.
+The 1.8.4 to 1.9.1 rehearsal ran with no VMs running. The 0.5.0 to 0.6.0 move (every image
+reference changed to a digest) did run it on the lab, with three containerDisk VMs running on
+the control-plane node: all three were live-migrated to workers (`kubevirt-evacuation-*`
+migrations, Succeeded) with no restart. On clusters whose VMs are hosted-cluster workers,
+rehearse it with such VMs running first.
+
+Changing an image's digest is a workload update too: moving from a chart that pulled tags
+(0.5.0 and older) to the digest-pinned 0.6.0 changes every image reference, so it moves every
+running VM onto the "new" launcher exactly like a KubeVirt upgrade, although the images are
+the same.
 
 `./vendor.py --check` re-vendors into a temp dir and fails if `files/upstream/` differs.
-It is the check for a hand edit that slipped into `files/`.
+It is the check for a hand edit that slipped into `files/`. It is offline for images: it
+checks against the pinned digests and does not ask the registries again.
+
+## OpenShift minors
+
+Only two images depend on the cluster's OpenShift minor: the console plugin (built and
+tested per console minor) and `oc` in the registration Job (`oc` supports +/-1 minor).
+KubeVirt, CDI and network-addons are one set for the whole fleet, chosen by the chart version.
+
+`consolePlugin.byOpenShift` in `values.yaml` holds one row per minor, and the chart picks the
+cluster's row by itself: Argo CD renders with the destination cluster's Kubernetes version,
+and OpenShift 4.N runs Kubernetes 1.(N+13). So:
+
+- a KV cluster needs no value for it, and one that upgrades from 4.20 to 4.22 gets the 4.22
+  plugin on its next sync;
+- a minor without a row fails the render, naming the row to add;
+- `consolePlugin.openshiftMinor` forces a minor (also the way to render outside Argo CD
+  without `--kube-version`);
+- `consolePlugin.image.tag` (or `register.image.tag`) still overrides one cluster's image,
+  and then needs a pinned digest for that tag, or `digest:` next to it.
+
+## Air-gapped (hosted KV clusters)
+
+The air-gapped KV clusters are hosted clusters, and that decides how images are mirrored:
+
+- The hosted cluster **refuses** ImageDigestMirrorSet and ImageTagMirrorSet objects from
+  anyone but HyperShift itself (a ValidatingAdmissionPolicy the hosted-cluster config
+  operator installs), so the chart cannot carry its own mirror sets.
+- The one mirror API is the HostedCluster's `spec.imageContentSources` (day1), which
+  HyperShift turns into an ImageDigestMirrorSet. It redirects **digest pulls only**; there is
+  no tag mirroring for hosted clusters.
+
+So every image here is pinned by digest (`upstream.yaml`, `imageDigests`), and a KV cluster
+needs only `imageContentSources` entries. The chart is installed as it is, with no image
+edited, and the same chart runs connected or air-gapped.
+
+`vendor.py` writes what the air-gapped side needs to `files/upstream/mirror/`. The mirror
+root is `[FILLED]/redbull-docker/kubevirt-stack` (`upstream.yaml`, `mirror`). Replace
+`[FILLED]` with the registry host in your copy of these files, never in `upstream.yaml`.
+
+1. **Mirror the images** for the OpenShift minors you need: `common` always, plus the file of
+   each minor you run (console plugin and `oc`). Whatever the tool, it must copy whole
+   manifest lists: a copy that keeps one architecture changes the list digest, and every
+   pull of that image then misses the mirror.
+   - **Across the air gap** (nothing reaches both sides), oc-mirror v2, disk in the middle:
+     ```bash
+     # connected side
+     oc mirror --v2 -c imageset-config-common.yaml file:///data/kvstack-common
+     oc mirror --v2 -c imageset-config-4.22.yaml   file:///data/kvstack-4.22
+     # carry /data across, then on the air-gapped side
+     oc mirror --v2 -c imageset-config-common.yaml --from file:///data/kvstack-common \
+       docker://<host>/redbull-docker/kubevirt-stack
+     oc mirror --v2 -c imageset-config-4.22.yaml   --from file:///data/kvstack-4.22 \
+       docker://<host>/redbull-docker/kubevirt-stack
+     ```
+     oc-mirror v2 drops the source registry's host from the path, which is the layout
+     `image-content-sources.yaml` expects. This route was not run in the lab rehearsal:
+     after the first run, check the paths against `mapping-*.txt` (the part after `=`).
+     Ignore the IDMS/ITMS oc-mirror writes to `cluster-resources/`: a hosted cluster refuses them.
+   - **One host reaching both registries** (this is what the lab rehearsal ran):
+     ```bash
+     cd files/upstream/mirror
+     sed -i 's|\[FILLED\]|<host>|' mapping-*.txt
+     oc image mirror --keep-manifest-list=true -f mapping-common.txt -f mapping-4.22.txt
+     ```
+     `oc image mirror` can also go through a directory (`--dir`, then `--from-dir`) for a disk hop.
+   - Check: every digest in `IMAGES.txt` must be served by the mirror under its path in
+     `mapping-*.txt`, e.g.
+     `skopeo inspect --raw docker://<host>/redbull-docker/kubevirt-stack/kubevirt/virt-launcher:v1.9.1 | sha256sum`
+     equals the `virt-launcher` digest in `IMAGES.txt`.
+2. **Add the `imageContentSources` lines** of `image-content-sources.yaml` to every KV
+   cluster's day1 file, next to the entries it already has (hostedclusters-setup merges the
+   mirrors of one source, so an existing `ghcr.io/kubevirt` entry keeps working).
+   A change to `imageContentSources` rolls the NodePool (`InPlace`: drain and reboot, node by
+   node), so add the lines when the cluster is created, or before kubevirt-stack is installed.
+3. **Install the chart**: nothing to set for the mirror.
+
+The lines in `image-content-sources.yaml` change only when `upstream.yaml` `mirror` does,
+which `vendor.py` forces only for an image from a new registry or org. A version bump
+needs only step 1.
+
+## Releases
+
+A release is a git tag on `main` in this repo, `kubevirt-stack/vX.Y.Z` (`version` in
+`Chart.yaml`), the same `<chart>/vX.Y.Z` form CI uses for the other charts. It marks what was
+tested, and it is immutable. Publishing it is what "Installing it with day2" below describes:
+copy this folder, at that tag, to the day2 chart repo and tag it `vX.Y.Z` there; day2's
+`targetRevision` names that tag. Moving a version to the air-gapped side means the chart repo
+at that tag plus the mirror lists in its `files/upstream/mirror/` (they travel with the
+folder; `.helmignore` only keeps them out of the packaged chart).
+
+The OpenShift minor needs no branch of its own: every release carries a row per minor
+([OpenShift minors](#openshift-minors)), and the mirror lists are split per minor, so only
+the images of the minors you run are transferred.
+
+A **release branch** is for one case only: a KubeVirt line that must be maintained in
+parallel, because some clusters cannot move to the next one yet (for example a KubeVirt
+minor that drops the Kubernetes version of an OpenShift minor still in the fleet). Name it
+after the KubeVirt line, `kubevirt-stack/release-1.9`, protect it, and cut its tags from it.
+Protecting the `kubevirt-stack/v*` tags against deletion and moves is a GitHub ruleset
+(repository settings, an admin's job).
 
 ## Installing it with day2
 

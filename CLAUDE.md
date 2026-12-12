@@ -558,6 +558,19 @@ into a broken state.
   the secrets work). `vault` + `external-secrets` were created by hand with the release's
   ownership annotations, so they adopt cleanly once that is fixed.
 
+## kubevirt-stack images are digest-pinned on purpose
+
+`gitops/charts/kubevirt-stack` renders every image as `repo@sha256:…`: the vendored operators
+get theirs rewritten by `vendor.py` (virt-operator is handed each component image as an env
+var, `imageEnv`), and the chart's own images resolve through `files/upstream/digests.yaml`.
+**Do not "simplify" any of it back to tags.** The air-gapped KV clusters are hosted clusters:
+the guest refuses user-created IDMS/ITMS (an HCCO ValidatingAdmissionPolicy), and the one
+mirror API, HostedCluster `imageContentSources`, becomes an IDMS, which redirects digest pulls
+only. A single tag reference is an image the air-gapped cluster can never pull. The console
+plugin and `oc` are picked per OpenShift minor from `.Capabilities.KubeVersion` (Argo CD passes
+the destination cluster's), so a plain `helm template` needs `--kube-version`. The chart's
+README ("Air-gapped", "OpenShift minors", "Releases") has the procedure.
+
 ## Verifying a chart before pushing: `helm template` is not enough
 
 Every Argo app renders from `gitops/charts/<service>/`, so a bad render is a
