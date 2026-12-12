@@ -26,7 +26,8 @@ cluster needs only digest mirrors; see [Air-gapped](#air-gapped-hosted-kv-cluste
 - `files/upstream/digests.yaml`, `files/upstream/mirror/`: also written by `vendor.py`. The
   digests the templates render, and the image lists and day1 lines for the air-gapped side
   ([Air-gapped](#air-gapped-hosted-kv-clusters)).
-- `pull-images.sh`: saves the images as tar files, with podman, for the air gap.
+- `pull-images.sh`, `push-images.sh`: save the images as tar files (connected side, podman)
+  and push them to the mirror registry (air-gapped side, skopeo), digests kept.
 - `templates/`: everything HCO used to create on top. `settings.yaml` holds the three
   operators' settings objects (KubeVirt, CDI, NetworkAddonsConfig), whose specs are
   plain values. The other templates are the console plugin and its registration Job, the
@@ -171,22 +172,32 @@ the air-gapped side.
    never changes a digest, only `podman load`/`push` does.
 
    Each tar holds one image in skopeo's `dir:` format, all architectures, manifests byte for
-   byte (skopeo runs inside podman, nothing to install). **Push them to the mirror only with
-   a tool that keeps the digest**, to the destination in `mapping.txt` with `[FILLED]` as
-   the registry host. `podman load` + `podman push` does not: it keeps one architecture and
-   writes a new manifest, so the mirror would hold every image under another digest and each
-   pull would miss it (verified with the coredns image). Check afterwards that the registry
-   serves the digest the chart pulls: the source digest in `mapping.txt`.
-2. **Add the `imageContentSources` lines** of `image-content-sources.yaml` to every KV
+   byte (skopeo runs inside podman, nothing to install). Carry the folder across, the tars
+   together or one by one: a file copy never changes a digest.
+2. **Push them** with [`push-images.sh`](push-images.sh), on the air-gapped side, from that
+   folder (it needs skopeo):
+   ```bash
+   skopeo login <registry>
+   ./push-images.sh <registry>
+   ```
+   It pushes each image to `<registry>/redbull-docker/kubevirt-stack/<path>:<tag>`
+   (`mapping.txt`), then asks the registry for it by the digest the chart pulls and stops on a
+   mismatch; it ends with `pushed and checked 34 images`. Never `podman load` + `podman push`:
+   they keep one architecture and write a new manifest, so the mirror would hold every image
+   under another digest and each pull would miss it (verified with the coredns image).
+   Artifactory keeps the digests (checked with the coredns image, both architectures); it
+   needs `redbull-docker` reached by repository path, the layout `image-content-sources.yaml`
+   expects.
+3. **Add the `imageContentSources` lines** of `image-content-sources.yaml` to every KV
    cluster's day1 file, next to the entries it already has (hostedclusters-setup merges the
    mirrors of one source, so an existing `ghcr.io/kubevirt` entry keeps working).
    A change to `imageContentSources` rolls the NodePool (`InPlace`: drain and reboot, node by
    node), so add the lines when the cluster is created, or before kubevirt-stack is installed.
-3. **Install the chart**: nothing to set for the mirror.
+4. **Install the chart**: nothing to set for the mirror.
 
 The lines in `image-content-sources.yaml` change only when `upstream.yaml` `mirror` does,
 which `vendor.py` forces only for an image from a new registry or org. A version bump
-needs only step 1.
+needs only steps 1 and 2.
 
 ## Releases
 

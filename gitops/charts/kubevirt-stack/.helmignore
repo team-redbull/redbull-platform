@@ -8,3 +8,4 @@ __pycache__/
 check_mac_ranges.py
 files/upstream/mirror/
 pull-images.sh
+push-images.sh
