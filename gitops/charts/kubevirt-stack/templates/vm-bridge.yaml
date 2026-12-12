@@ -1,8 +1,9 @@
 {{- if .Values.vmBridge.enabled }}
+{{- $ns := include "kvstack.namespace" . }}
 # REQUIRES the kubernetes-nmstate operator + an `NMState` CR. Neither is installed by
 # this chart or by the bootstrap Helmfile — without them this object is applied and
 # then never reconciled onto the nodes. See values.yaml for the full rationale behind
-# every field below.
+# every field below, and for why there is no VLAN trunk on the uplink.
 apiVersion: nmstate.io/v1
 kind: NodeNetworkConfigurationPolicy
 metadata:
@@ -43,18 +44,46 @@ spec:
               enabled: {{ .Values.vmBridge.stp }}
             multicast-snooping: {{ .Values.vmBridge.multicastSnooping }}
           port:
-            {{- $vlan := .Values.vmBridge.vlan }}
             {{- range .Values.vmBridge.ports }}
+            # `vlan: {}` explicitly CLEARS VLAN filtering on the port. Leaving the key out
+            # would keep whatever a bridge of this name had before (nmstate merges), e.g.
+            # the openshift-virtualization chart's trunk, which drops guest-tagged frames.
             - name: {{ . | quote }}
-              {{- if $vlan.enabled }}
-              vlan:
-                mode: trunk
-                enable-native: {{ $vlan.enableNative }}
-                {{- if $vlan.enableNative }}
-                tag: {{ $vlan.nativeTag }}
-                {{- end }}
-                trunk-tags:
-                  {{- toYaml $vlan.trunkTags | nindent 18 }}
-              {{- end }}
+              vlan: {}
             {{- end }}
+---
+# The VM network: one NAD for every VM, the guest tags its own VLAN (see values.yaml).
+# Same wave as the bridge. Its CRD (Multus) is on every OpenShift cluster, so it applies
+# even when nmstate is missing — the resourceName annotation below is what keeps VMs off
+# nodes without the bridge in the meantime.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: {{ .Values.vmBridge.networkName }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    # bridge-marker (CNAO's linuxBridge component, enabled in networkAddons) advertises
+    # this resource only on nodes where the bridge exists; KubeVirt adds it to the
+    # virt-launcher pod's requests. Without it, a VM scheduled to a node the NNCP has not
+    # reached gets a bridge the CNI creates ITSELF, with no uplink: it boots, isolated,
+    # with no error anywhere.
+    k8s.v1.cni.cncf.io/resourceName: bridge.network.kubevirt.io/{{ .Values.vmBridge.bridgeName }}
+spec:
+  # No `vlan`/`vlanTrunk`: either one turns on the bridge's VLAN filtering and drops the
+  # guest's tagged frames. No `ipam`: the guest gets its address on its own VLAN.
+  # disableContainerInterface keeps the pod-side veth end down, so the pod's kernel sends
+  # nothing (IPv6 DAD, router solicitations) onto the VM network with the VM's MAC.
+  config: |
+    {{- dict
+          "cniVersion" "0.3.1"
+          "name" .Values.vmBridge.networkName
+          "type" "bridge"
+          "bridge" .Values.vmBridge.bridgeName
+          "mtu" .Values.vmBridge.mtu
+          "ipam" dict
+          "disableContainerInterface" true
+        | toPrettyJson | nindent 4 }}
 {{- end }}

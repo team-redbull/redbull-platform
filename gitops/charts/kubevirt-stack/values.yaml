@@ -330,33 +330,39 @@ osImages:
   # images are ever kept there. false where something else already owns the namespace.
   createNamespace: true
 
-# ── VM bridge (NodeNetworkConfigurationPolicy) ───────────────────────────────────────
-# Moved verbatim from the openshift-virtualization chart; see its history for the full
-# rationale. REQUIRES the kubernetes-nmstate operator and an NMState CR, neither installed
-# here. Disable where there is no dedicated VM NIC.
+# ── VM bridge (NodeNetworkConfigurationPolicy) + VM network (NetworkAttachmentDefinition)
+# A transparent L2 trunk. VLAN filtering is off on the bridge, so every VLAN and untagged
+# traffic pass between the uplink and the VMs untouched. The guest tags its own VLAN:
+# create-vm boots every VM on this single NAD (vm-lifecycle-worker's VM_NETWORK_NAME),
+# and the guest's NMStateConfig adds the `vlan` interface. This is the setup the
+# air-gapped OpenShift Virtualization cluster runs.
+#
+# Do NOT trunk VLANs on the uplink port (nmstate `vlan: {mode: trunk}`). That turns on
+# the bridge's vlan_filtering, and the bridge CNI leaves each VM veth in VLAN 1 only,
+# so every tagged frame from a guest is dropped. Trunking on the uplink suits one NAD
+# per VLAN (`"vlan": N`, guest untagged), which is what the openshift-virtualization
+# chart's trunk (commit 1a7cc30) was for. The switch port's VLAN list is the boundary.
+#
+# REQUIRES the kubernetes-nmstate operator and an NMState CR, neither installed here.
+# Disable where there is no dedicated VM NIC; that disables the NAD too.
 vmBridge:
   enabled: true
   name: vm-bridge
   bridgeName: br-virtual
+  # The NAD in openshift-cnv. Must match vm-lifecycle-worker's `vm.networkName`
+  # (openshift-cnv/vm-external-network). The VMs in that namespace and others reach it
+  # as <namespace>/<name>.
+  networkName: vm-external-network
   # Uplink port(s): a NIC/bond dedicated to VM traffic, NEVER the machine-network uplink
   # (that one is already an OVS port of br-ex and cannot be enslaved twice).
   ports:
     - bond0
-  # <= the MTU of every port, and carried end to end by the switch.
+  # Bridge AND VM veth MTU (the NAD gets the same value). <= the MTU of every port, which
+  # this chart does not set: bond0's MTU belongs to whatever provisions the node. Carried
+  # end to end by the switch, or large frames blackhole (SSH works, `oc` hangs).
   mtu: 9000
   # Pin the bridge MAC to a port's, so it does not change when ports change. "" = kernel.
   copyMacFrom: bond0
-  # VLAN trunking on the uplink. The bridge CNI never configures the uplink, so this is the
-  # only thing that puts it in the tagged VLANs.
-  vlan:
-    enabled: true
-    # Off: no guest reaches the native VLAN. If on, nativeTag must NOT be in trunkTags.
-    enableNative: false
-    nativeTag: 1
-    trunkTags:
-      - id-range:
-          min: 2
-          max: 4094
   # Snooping with no querier silently drops IPv6 ND to VM ports after a few minutes.
   multicastSnooping: false
   # One uplink cannot loop; STP would hold every new VM port ~30 s (PXE/DHCP timeouts).

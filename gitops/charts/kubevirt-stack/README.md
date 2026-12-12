@@ -24,7 +24,8 @@ every image the chart can pull is in [`files/upstream/IMAGES.txt`](files/upstrea
 - `templates/`: everything HCO used to create on top. `settings.yaml` holds the three
   operators' settings objects (KubeVirt, CDI, NetworkAddonsConfig), whose specs are
   plain values. The other templates are the console plugin and its registration Job, the
-  health metric rule, boot-image RBAC and the VM bridge NNCP.
+  health metric rule, boot-image RBAC, and the VM bridge NNCP with its NAD
+  (`openshift-cnv/vm-external-network`).
 
 Everything lands in namespace **`openshift-cnv`** under the names CNV uses
 (`kubevirt-kubevirt-hyperconverged`, `cdi-kubevirt-hyperconverged`, ...), and the render
@@ -208,7 +209,8 @@ put them in the cluster's shared `values.yaml`, which every chart on that cluste
 |---|---|---|
 | `controlPlaneNodes` | `false` | `true`: it has control-plane nodes and KubeVirt's control pods should run there (below) |
 | `kubevirt.spec.infra.replicas` | KubeVirt's 2 | `1`: it has fewer than two workers |
-| `vmBridge.enabled` | `true` | `false`: no kubernetes-nmstate, or no dedicated VM NIC |
+| `vmBridge.enabled` | `true` | `false`: no kubernetes-nmstate, or no dedicated VM NIC (drops the NAD too) |
+| `vmBridge.ports` / `copyMacFrom` / `mtu` | `bond0`, `bond0`, `9000` | the VM uplink has another name, or the switch carries another MTU |
 | `networkAddons.macPrefix` | unset: computed from `global.cluster.name` | it collides with another cluster's range (`check_mac_ranges.py`, below) |
 | `consolePlugin.image.tag` | the fleet's OCP minor | the cluster runs another OCP minor than the fleet (Upgrading, step 4) |
 
@@ -221,7 +223,7 @@ cluster's folder after moving it.
 
 Sync order inside the app: wave -1 is the `openshift-virtualization-os-images` namespace.
 Wave 0 is the vendored operators and CRDs (Argo waits for their Deployments to be healthy).
-Wave 1 is the three settings objects. Wave 2 is the VM bridge. The console registration Job
+Wave 1 is the three settings objects. Wave 2 is the VM bridge and its NAD. The console registration Job
 runs PostSync. The VM bridge needs kubernetes-nmstate (its own day2 operator), and day2 does
 not order apps: until nmstate is installed only that last wave fails
 (`SkipDryRunOnMissingResource`), and `retry` repeats it.
