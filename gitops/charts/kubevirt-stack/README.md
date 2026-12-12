@@ -94,14 +94,14 @@ Every version change goes through `upstream.yaml`, never through `files/`.
 virt-operator moves every running VM onto the new launcher (`workloadUpdateStrategy`,
 method `Evict`). With `evictionStrategy: LiveMigrate` that is a live migration where the VM
 can migrate, and a shutdown otherwise (a VM with `runStrategy: Always` then starts again).
-The 1.8.4 to 1.9.1 rehearsal ran with no VMs running. The 0.5.0 to 4.22.0 move (every image
+The 1.8.4 to 1.9.1 rehearsal ran with no VMs running. The 0.5.0 to 4.22-1 move (every image
 reference changed to a digest) did run it on the lab, with three containerDisk VMs running on
 the control-plane node: all three were live-migrated to workers (`kubevirt-evacuation-*`
 migrations, Succeeded) with no restart. On clusters whose VMs are hosted-cluster workers,
 rehearse it with such VMs running first.
 
 Changing an image's digest is a workload update too: moving from a chart that pulled tags
-(0.5.0 and older) to the digest-pinned 4.22.0 changes every image reference, so it moves every
+(0.5.0 and older) to the digest-pinned 4.22-1 changes every image reference, so it moves every
 running VM onto the "new" launcher exactly like a KubeVirt upgrade, although the images are
 the same.
 
@@ -124,9 +124,9 @@ Moving to a new OpenShift version (4.23, or 5.x):
    well as the current one (Upgrading, above). A cluster keeps its old release from its
    OpenShift upgrade until its day2 `targetRevision` moves, so that release must already run
    on the new Kubernetes.
-2. Start the new line on `main`: `version` `X.Y.0` in `Chart.yaml`, both tags set to that
+2. Start the new line on `main`: `version` `X.Y-1` in `Chart.yaml`, both tags set to that
    version's (the newest plugin `vX.Y.z`, the newest OKD `X.Y.0-okd-scos.M-cli`),
-   `./vendor.py --update-sums`, the usual checks, tag `kubevirt-stack/vX.Y.0`, carry its images
+   `./vendor.py --update-sums`, the usual checks, tag `kubevirt-stack/vX.Y-1`, carry its images
    across.
 3. Per cluster: upgrade OpenShift, then move its `targetRevision` to the new line's tag. The
    plugin is the console's UI only: until then a mismatch can break the Virtualization pages,
@@ -156,9 +156,9 @@ the air-gapped side.
 1. **Save the images** with [`airgap-images.sh`](airgap-images.sh), on a Linux machine with
    podman and internet. It reads the image lists of that tag from GitHub:
    ```bash
-   ./airgap-images.sh --ref kubevirt-stack/v4.22.0
+   ./airgap-images.sh --ref kubevirt-stack/v4.22-1
    ```
-   It writes `kubevirt-stack-images-kubevirt-stack_v4.22.0/`: `images/<name>.tar`, one per
+   It writes `kubevirt-stack-images-kubevirt-stack_v4.22-1/`: `images/<name>.tar`, one per
    image (about 13 GB in all), plus `mapping.txt` and `image-content-sources.yaml`.
    Re-running resumes. Options: `./airgap-images.sh --help`.
 
@@ -182,25 +182,32 @@ needs only step 1.
 
 ## Releases
 
-A release is a git tag in this repo, `kubevirt-stack/vX.Y.Z` (`version` in `Chart.yaml`),
-the same `<chart>/vX.Y.Z` form CI uses for the other charts. It marks what was tested, and it
-is immutable. The version reads `<OpenShift major>.<OpenShift minor>.<revision>`:
+A release is a git tag in this repo, `kubevirt-stack/vX.Y-N` (`version` in `Chart.yaml`),
+the `<chart>/v<version>` form CI uses for the other charts. It marks what was tested, and it
+is immutable. The version reads `<OpenShift major>.<OpenShift minor>-<revision>`:
 
 - `X.Y` is the OpenShift version the release is for ([OpenShift version](#openshift-version)).
-  `4.22.0` was the first, the move to digest-pinned images (0.5.0 before it).
-- `Z` goes up with every other change: a KubeVirt/CDI/network-addons upgrade, a fix, a value.
-  A day2 `targetRevision` therefore shows a cluster's OpenShift version at a glance.
+  There is no third number on purpose: in an OpenShift version it would be the patch, and a
+  release does not depend on the OpenShift patch.
+- `N` is this chart's revision for that OpenShift version, from 1, and goes up with every
+  other change: a KubeVirt/CDI/network-addons upgrade, a fix, a value. `4.22-1` was the first,
+  the move to digest-pinned images (0.5.0 before it). A day2 `targetRevision` therefore shows
+  a cluster's OpenShift version at a glance.
+- Helm and Argo CD (Helm 3.18 and 4.2, checked) accept it and order it right
+  (`4.22-2 < 4.22-10 < 5.0-1`). SemVer reads it as a pre-release of `4.22.0`, which matters
+  only to a Helm chart *repository* (`helm install --version` ranges skip it without
+  `--devel`); day2 installs from git by tag, so it never does.
 
 Publishing a release is what "Installing it with day2" below describes: copy this folder, at
-that tag, to the day2 chart repo and tag it `vX.Y.Z` there; day2's `targetRevision` names that
+that tag, to the day2 chart repo and tag it `vX.Y-N` there; day2's `targetRevision` names that
 tag. Moving a release to the air-gapped side means the chart repo at that tag; its images go
-across with `airgap-images.sh --ref kubevirt-stack/vX.Y.Z`, which reads that tag's image list
+across with `airgap-images.sh --ref kubevirt-stack/vX.Y-N`, which reads that tag's image list
 (`.helmignore` keeps the list and the script out of the packaged chart, not out of the folder).
 
 `main` carries the newest OpenShift version's line. A **release branch** is only for an older
 line that still needs releases while the fleet is mixed (some clusters on 4.22, others already
 on 5.0, and a fix both need): cut `kubevirt-stack/release-4.22` from that line's last tag,
-protect it, and release `4.22.Z` from it. Delete it once no cluster runs that version.
+protect it, and release `4.22-N` from it. Delete it once no cluster runs that version.
 Protecting the branches and the `kubevirt-stack/v*` tags against deletion and moves is a
 GitHub ruleset (repository settings, an admin's job).
 

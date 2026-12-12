@@ -4,9 +4,9 @@ description: >-
   Upstream KubeVirt with CDI, cluster-network-addons (KubeMacPool, Linux bridge) and the
   OpenShift console plugin, without OpenShift Virtualization or the HyperConverged operator.
 type: application
-# <OpenShift major>.<OpenShift minor>.<revision>: the OpenShift version this release is for
-# (console plugin and oc), and a revision bumped by every other change, KubeVirt upgrades
-# included. README, Releases.
-version: 4.22.0
+# <OpenShift major>.<OpenShift minor>-<revision>: the OpenShift version this release is for
+# (console plugin and oc), then this chart's revision for it, bumped by every other change,
+# KubeVirt upgrades included. NOT an OpenShift patch version. README, Releases.
+version: 4.22-1
 # KubeVirt's version; the others are pinned in upstream.yaml.
 appVersion: "v1.9.1"

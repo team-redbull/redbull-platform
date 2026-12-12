@@ -568,7 +568,8 @@ the guest refuses user-created IDMS/ITMS (an HCCO ValidatingAdmissionPolicy), an
 mirror API, HostedCluster `imageContentSources`, becomes an IDMS, which redirects digest pulls
 only. A single tag reference is an image the air-gapped cluster can never pull. The console
 plugin and `oc` are plain values for the one OpenShift version a release is for: the chart
-version is `<OpenShift major>.<minor>.<revision>` (4.22.0 first, 4.22 the minimum), and a new
+version is `<OpenShift major>.<minor>-<chart revision>` (4.22-1 first, 4.22 the minimum; no third
+number, which would read as an OpenShift patch), and a new
 OpenShift version is a new release line. An earlier per-minor table picked from
 `.Capabilities.KubeVersion` was removed on purpose, because `4.N = Kubernetes 1.(N+13)` is a
 guess that does not carry to OpenShift 5. The chart's README
