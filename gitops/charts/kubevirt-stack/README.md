@@ -24,8 +24,9 @@ cluster needs only digest mirrors; see [Air-gapped](#air-gapped-hosted-kv-cluste
   `vendor.py` and **never edited by hand**. Kept byte-for-byte apart from the declared edits,
   so `git diff files/` after an upgrade shows exactly what upstream changed.
 - `files/upstream/digests.yaml`, `files/upstream/mirror/`: also written by `vendor.py`. The
-  digests the templates render, and what the air-gapped side needs to mirror the images
+  digests the templates render, and the image lists and day1 lines for the air-gapped side
   ([Air-gapped](#air-gapped-hosted-kv-clusters)).
+- `airgap-images.sh`: carries the images across the air gap as tar files, with podman.
 - `templates/`: everything HCO used to create on top. `settings.yaml` holds the three
   operators' settings objects (KubeVirt, CDI, NetworkAddonsConfig), whose specs are
   plain values. The other templates are the console plugin and its registration Job, the
@@ -146,40 +147,32 @@ So every image here is pinned by digest (`upstream.yaml`, `imageDigests`), and a
 needs only `imageContentSources` entries. The chart is installed as it is, with no image
 edited, and the same chart runs connected or air-gapped.
 
-`vendor.py` writes what the air-gapped side needs to `files/upstream/mirror/`. The mirror
-root is `[FILLED]/redbull-docker/kubevirt-stack` (`upstream.yaml`, `mirror`). Replace
-`[FILLED]` with the registry host in your copy of these files, never in `upstream.yaml`.
+`vendor.py` writes what the air-gapped side needs to `files/upstream/mirror/`: one image list
+per group (`mapping-common.txt`, every cluster; `mapping-<minor>.txt`, the console plugin and
+`oc` of one OpenShift minor), and the day1 lines (`image-content-sources.yaml`). The mirror
+root is `[FILLED]/redbull-docker/kubevirt-stack` (`upstream.yaml`, `mirror`); `[FILLED]`
+stays in git and becomes the registry host only on the air-gapped side.
 
-1. **Mirror the images** for the OpenShift minors you need: `common` always, plus the file of
-   each minor you run (console plugin and `oc`). Whatever the tool, it must copy whole
-   manifest lists: a copy that keeps one architecture changes the list digest, and every
-   pull of that image then misses the mirror.
-   - **Across the air gap** (nothing reaches both sides), oc-mirror v2, disk in the middle:
-     ```bash
-     # connected side
-     oc mirror --v2 -c imageset-config-common.yaml file:///data/kvstack-common
-     oc mirror --v2 -c imageset-config-4.22.yaml   file:///data/kvstack-4.22
-     # carry /data across, then on the air-gapped side
-     oc mirror --v2 -c imageset-config-common.yaml --from file:///data/kvstack-common \
-       docker://<host>/redbull-docker/kubevirt-stack
-     oc mirror --v2 -c imageset-config-4.22.yaml   --from file:///data/kvstack-4.22 \
-       docker://<host>/redbull-docker/kubevirt-stack
-     ```
-     oc-mirror v2 drops the source registry's host from the path, which is the layout
-     `image-content-sources.yaml` expects. This route was not run in the lab rehearsal:
-     after the first run, check the paths against `mapping-*.txt` (the part after `=`).
-     Ignore the IDMS/ITMS oc-mirror writes to `cluster-resources/`: a hosted cluster refuses them.
-   - **One host reaching both registries** (this is what the lab rehearsal ran):
-     ```bash
-     cd files/upstream/mirror
-     sed -i 's|\[FILLED\]|<host>|' mapping-*.txt
-     oc image mirror --keep-manifest-list=true -f mapping-common.txt -f mapping-4.22.txt
-     ```
-     `oc image mirror` can also go through a directory (`--dir`, then `--from-dir`) for a disk hop.
-   - Check: every digest in `IMAGES.txt` must be served by the mirror under its path in
-     `mapping-*.txt`, e.g.
-     `skopeo inspect --raw docker://<host>/redbull-docker/kubevirt-stack/kubevirt/virt-launcher:v1.9.1 | sha256sum`
-     equals the `virt-launcher` digest in `IMAGES.txt`.
+1. **Carry the images across** with [`airgap-images.sh`](airgap-images.sh). It needs only
+   podman (and curl on the connected side), on Linux:
+   ```bash
+   # connected side: reads the image lists of that tag from GitHub, one tar per image
+   ./airgap-images.sh save --ref kubevirt-stack/v0.6.0 --openshift 4.22
+   # carry the directory it wrote (kubevirt-stack-images-kubevirt-stack_v0.6.0/) across, then:
+   podman login <host>
+   kubevirt-stack-images-kubevirt-stack_v0.6.0/airgap-images.sh push --registry <host>
+   ```
+   `save` always includes the common images and adds those of each `--openshift` minor (all
+   minors when none is given). A 4.22 bundle is about 13 GB: 12.3 GB common, about 0.5 GB
+   per minor. Re-running `save` resumes. `push` checks the bundle's checksums first, then
+   checks that the registry serves every image under the digest the chart pulls, and writes
+   `image-content-sources.<host>.yaml` for step 2. Options: `./airgap-images.sh --help`.
+
+   Why not `podman save`/`podman load`: they keep one architecture, and `podman push` writes
+   a new manifest, so the registry would hold every image under a different digest and each
+   pull would miss the mirror (verified: the coredns image came back as another digest). The
+   script runs skopeo **inside podman** (the image travels in the bundle) and saves each
+   image in skopeo's `dir:` format, which keeps the manifest list byte for byte.
 2. **Add the `imageContentSources` lines** of `image-content-sources.yaml` to every KV
    cluster's day1 file, next to the entries it already has (hostedclusters-setup merges the
    mirrors of one source, so an existing `ghcr.io/kubevirt` entry keeps working).
@@ -198,8 +191,9 @@ A release is a git tag on `main` in this repo, `kubevirt-stack/vX.Y.Z` (`version
 tested, and it is immutable. Publishing it is what "Installing it with day2" below describes:
 copy this folder, at that tag, to the day2 chart repo and tag it `vX.Y.Z` there; day2's
 `targetRevision` names that tag. Moving a version to the air-gapped side means the chart repo
-at that tag plus the mirror lists in its `files/upstream/mirror/` (they travel with the
-folder; `.helmignore` only keeps them out of the packaged chart).
+at that tag; its images go across with `airgap-images.sh save --ref kubevirt-stack/vX.Y.Z`,
+which reads that tag's image lists (`.helmignore` keeps the lists and the script out of the
+packaged chart, not out of the folder).
 
 The OpenShift minor needs no branch of its own: every release carries a row per minor
 ([OpenShift minors](#openshift-minors)), and the mirror lists are split per minor, so only
