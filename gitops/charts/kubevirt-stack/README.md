@@ -57,11 +57,13 @@ Every version change goes through `upstream.yaml`, never through `files/`.
    `consolePlugin.register.image.tag` to `4.N`. Take `consolePlugin.proxy.image.tag` from
    the same HCO release, unless `values.yaml` says why not (it does for v0.0.14), and after
    the sync read the proxy's log: a TLS error there breaks every VM list in the console,
-   while the plugin itself still loads.
+   while the plugin itself still loads. While the fleet runs mixed OCP minors, a cluster
+   ahead or behind sets `consolePlugin.image.tag` in its own day2 values.
 5. Render and dry-run against a real cluster (repo CLAUDE.md, "Verifying a chart"):
    ```bash
    helm template kubevirt-stack gitops/charts/kubevirt-stack -n openshift-cnv \
-     --set global.cluster.name=<cluster> | oc apply --dry-run=server -f -
+     --set global.cluster.name=<cluster> [-f <the cluster's day2 kubevirt-stack/values.yaml>] \
+     | oc apply --dry-run=server -f -
    ```
 6. Air-gapped: add `files/upstream/IMAGES.txt` to the mirror's `additionalImages`. The
    operators reference images by tag, so the mirror needs a tag-based mirror set
@@ -84,81 +86,169 @@ clusters whose VMs are hosted-cluster workers, rehearse it with VMs running firs
 `./vendor.py --check` re-vendors into a temp dir and fails if `files/upstream/` differs.
 It is the check for a hand edit that slipped into `files/`.
 
-## Installing it with Argo CD
+## Installing it with day2
 
-`gitops/services/kubevirt-stack/app.yaml` needs these settings:
+The chart is installed by gitops day2, like every other operator. The chart repo and the
+application settings stay apart:
+
+- **The chart** has its own day2 chart repo, `<git host>/<group>/helm-charts/kubevirt-stack.git`,
+  with the chart at the repo root. To publish a version, copy this folder to that repo's
+  root and tag it (`.helmignore` already leaves out the tooling: `vendor.py`, `upstream.yaml`,
+  `check_mac_ranges.py`). Its `values.yaml` holds the **fleet defaults**: a KV cluster needs
+  no values of its own.
+- **The application settings**, and any extra Helm values, live only in the sig repo:
+  `<sig>/operators/kubevirt-stack/kubevirt-stack.yaml`. There is no
+  `operators/kubevirt-stack/values.yaml`; a sig-level values file would apply to every site
+  and cluster, and those defaults belong in the chart.
+
+### `<sig>/operators/kubevirt-stack/kubevirt-stack.yaml`
+
+The chart only works with these settings. day2's `deployApp.yaml` copies `syncPolicy` and
+`ignoreDifferences` into the Application as they are.
 
 ```yaml
-namespace: openshift-cnv
-overrides:
-  spec:
-    syncPolicy:
-      syncOptions:
-        # Big CRDs, and fields shared with the operators: apply server-side.
-        - ServerSideApply=true
-        - RespectIgnoreDifferences=true
-    ignoreDifferences:
-      # The operators inject their CA into these at runtime.
-      - group: admissionregistration.k8s.io
-        kind: ValidatingWebhookConfiguration
-        jqPathExpressions:
-        - '.webhooks[]?.clientConfig.caBundle'
-      - group: admissionregistration.k8s.io
-        kind: MutatingWebhookConfiguration
-        jqPathExpressions:
-        - '.webhooks[]?.clientConfig.caBundle'
-      - group: apiextensions.k8s.io
-        kind: CustomResourceDefinition
-        jqPathExpressions:
-        - '.spec.conversion.webhook?.clientConfig?.caBundle'
-      # network-addons' CRD file sets preserveUnknownFields: false, the default, which the
-      # API server never returns: without this the app is OutOfSync for ever.
-      - group: apiextensions.k8s.io
-        kind: CustomResourceDefinition
-        name: networkaddonsconfigs.networkaddonsoperator.network.kubevirt.io
-        jsonPointers:
-        - /spec/preserveUnknownFields
-      # cdi-operator removes the deprecated v1alpha1 version from its own CRD after install;
-      # without this, selfHeal puts it back and the two fight for ever.
-      - group: apiextensions.k8s.io
-        kind: CustomResourceDefinition
-        name: cdis.cdi.kubevirt.io
-        jsonPointers:
-        - /spec/versions
-      # Written by the console: per-user settings and the Settings pages' feature switches.
-      - kind: ConfigMap
-        name: kubevirt-user-settings
-        jsonPointers:
-        - /data
-      - kind: ConfigMap
-        name: kubevirt-ui-features
-        jsonPointers:
-        - /data
+name: kubevirt-stack
+# The render fails in any other namespace (the console plugin hard-codes it).
+projectNamespace: openshift-cnv
+repourl: 'https://<git host>/<group>/helm-charts/kubevirt-stack.git'
+# A tag, not main: a KubeVirt upgrade then reaches a cluster only when its tag moves. To roll
+# one out cluster by cluster, set targetRevision in that cluster's own kubevirt-stack.yaml
+# first. KubeVirt moves one minor at a time (Upgrading, above).
+targetRevision: <tag>
+syncPolicy:
+  automated:
+    selfHeal: true
+    # Never prune automatically: a CRD dropped from the chart would be pruned, and every
+    # VM or DataVolume of that kind with it. Prune is a deliberate manual sync (see
+    # "Removing SSP from a cluster that already runs it" below needs one).
+    prune: false
+  # Labels for openshift-cnv, which day2 creates (CreateNamespace below). Only together
+  # with CreateNamespace=true. Both are what OpenShift Virtualization's namespace carries:
+  managedNamespaceMetadata:
+    labels:
+      # The platform Prometheus reads ServiceMonitors and alert rules only from namespaces
+      # with this label. Without it: no KubeVirt metrics, no alerts, and no error either.
+      openshift.io/cluster-monitoring: "true"
+      # virt-handler and the bridge CNI pods are privileged. openshift-* namespaces get no
+      # level from OpenShift's label syncer. The SCCs granted to KubeVirt's own
+      # ServiceAccounts remain the real gate.
+      pod-security.kubernetes.io/enforce: privileged
+      pod-security.kubernetes.io/audit: privileged
+      pod-security.kubernetes.io/warn: privileged
+  syncOptions:
+    # Creates openshift-cnv, the destination, and ONLY it. The chart renders its second
+    # namespace, openshift-virtualization-os-images, itself (values.yaml, osImages).
+    - CreateNamespace=true
+    # Big CRDs, and fields shared with the operators: apply server-side.
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+  # day2 has no ordering between apps (e.g. kubernetes-nmstate for the VM bridge).
+  retry:
+    limit: 10
+    backoff:
+      duration: 15s
+      factor: 2
+      maxDuration: 5m
+ignoreDifferences:
+  # The operators inject their CA into these at runtime.
+  - group: admissionregistration.k8s.io
+    kind: ValidatingWebhookConfiguration
+    jqPathExpressions:
+      - '.webhooks[]?.clientConfig.caBundle'
+  - group: admissionregistration.k8s.io
+    kind: MutatingWebhookConfiguration
+    jqPathExpressions:
+      - '.webhooks[]?.clientConfig.caBundle'
+  - group: apiextensions.k8s.io
+    kind: CustomResourceDefinition
+    jqPathExpressions:
+      - '.spec.conversion.webhook?.clientConfig?.caBundle'
+  # network-addons' CRD file sets preserveUnknownFields: false, the default, which the
+  # API server never returns: without this the app is OutOfSync for ever.
+  - group: apiextensions.k8s.io
+    kind: CustomResourceDefinition
+    name: networkaddonsconfigs.networkaddonsoperator.network.kubevirt.io
+    jsonPointers:
+      - /spec/preserveUnknownFields
+  # cdi-operator removes the deprecated v1alpha1 version from its own CRD after install;
+  # without this, selfHeal puts it back and the two fight for ever.
+  - group: apiextensions.k8s.io
+    kind: CustomResourceDefinition
+    name: cdis.cdi.kubevirt.io
+    jsonPointers:
+      - /spec/versions
+  # Written by the console: per-user settings and the Settings pages' feature switches.
+  - kind: ConfigMap
+    name: kubevirt-user-settings
+    jsonPointers:
+      - /data
+  - kind: ConfigMap
+    name: kubevirt-ui-features
+    jsonPointers:
+      - /data
 ```
 
-Values the cluster must supply:
+### Enabling it on a cluster
 
-- `global.cluster.name`: the cluster's day1 file name, exactly (e.g.
-  `ocp4-prod-kv-five-az1-a`). day2 passes it to every chart as an Argo CD parameter
-  (`deployApp.yaml`), so nothing in the sigs repo sets it. Outside day2, set it in the
-  values. KubeMacPool's MAC range is computed from it (below), so the render fails
-  without it.
-- `controlPlaneNodes: false` on clusters with no control-plane nodes (below).
-- `vmBridge.enabled: false` where kubernetes-nmstate is missing or there is no dedicated VM NIC.
+A folder `sites/<site>/<env>/mces/<mce>/<cluster>/kubevirt-stack/` in the sig enables the
+chart on that cluster. Its `kubevirt-stack.yaml` and `values.yaml` hold only what differs
+for that cluster, and both may be empty. **Never** create
+`defaults/hosted-clusters/kubevirt-stack/`: day2 deploys every folder there to every hosted
+cluster of the sig.
 
-Sync order inside the app: wave 0 is the vendored operators and CRDs (Argo waits for their
-Deployments to be healthy). Wave 1 is the three settings objects. Wave 2 is the VM bridge. The
-console registration Job runs PostSync. Nothing in the chart depends on another app.
+`global.cluster.name` comes from day2 as an Argo CD parameter: the cluster's folder name,
+which is its day1 file name. For an MCE (`in-cluster`) it is the MCE's name. Hub apps get
+none, so the render fails there. No values file can change it, because parameters win.
+KubeMacPool's MAC range is computed from it (below).
 
-### Outside the chart
+The only per-cluster exceptions, in the cluster's own `kubevirt-stack/values.yaml`. Never
+put them in the cluster's shared `values.yaml`, which every chart on that cluster reads:
 
-- Namespace `openshift-cnv` with labels `openshift.io/cluster-monitoring: "true"` (the
-  platform Prometheus scrapes the operators and loads their alert rules) and
-  `pod-security.kubernetes.io/enforce: privileged` (virt-handler and the CNI pods).
-- Namespace `openshift-virtualization-os-images`. The plugin uses `openshift-cnv` only
-  when that project is visible to the user (values.yaml, `osImages`).
-- Where Argo CD is not cluster-admin: the operators' ClusterRoles need `escalate`/`bind`,
-  and the app must be allowed the new API groups (charts/argocd-rbac).
+| Key | Fleet default (chart) | Set on a cluster when |
+|---|---|---|
+| `controlPlaneNodes` | `false` | `true`: it has control-plane nodes and KubeVirt's control pods should run there (below) |
+| `kubevirt.spec.infra.replicas` | KubeVirt's 2 | `1`: it has fewer than two workers |
+| `vmBridge.enabled` | `true` | `false`: no kubernetes-nmstate, or no dedicated VM NIC |
+| `networkAddons.macPrefix` | unset: computed from `global.cluster.name` | it collides with another cluster's range (`check_mac_ranges.py`, below) |
+| `consolePlugin.image.tag` | the fleet's OCP minor | the cluster runs another OCP minor than the fleet (Upgrading, step 4) |
+
+`macPrefix` can never be a fleet value: it is the cluster's own MAC range, and one value for
+every cluster is exactly the collision it prevents.
+
+day2 sets `ignoreMissingValueFiles: true` on every app, so a cluster's `values.yaml` that
+moved or was deleted is not an error: the app renders on the fleet defaults alone. Check the
+cluster's folder after moving it.
+
+Sync order inside the app: wave -1 is the `openshift-virtualization-os-images` namespace.
+Wave 0 is the vendored operators and CRDs (Argo waits for their Deployments to be healthy).
+Wave 1 is the three settings objects. Wave 2 is the VM bridge. The console registration Job
+runs PostSync. The VM bridge needs kubernetes-nmstate (its own day2 operator), and day2 does
+not order apps: until nmstate is installed only that last wave fails
+(`SkipDryRunOnMissingResource`), and `retry` repeats it.
+
+### Before and after
+
+- **Never on a cluster with OpenShift Virtualization**, from any sig: the two use the same
+  namespace, object names and CRDs. Remove CNV from a cluster before enabling this chart.
+  If `openshift-cnv` is left behind with labels, Argo CD's docs ask for server-side apply
+  before `managedNamespaceMetadata` takes it over; otherwise it may remove existing labels.
+- **Removing the cluster's folder uninstalls nothing.** `deployApp.yaml` sets no resources
+  finalizer, so the Application goes and everything it deployed keeps running, unmanaged.
+- **The sig's AppProject** (`spec.project` is the sig's group, and it comes from day2's
+  `argo-appproject` chart) must allow everything the chart renders, or the sync fails with
+  `resource <group>:<kind> is not permitted in project <group>`:
+  - `clusterResourceWhitelist`, which denies everything when empty: `Namespace`,
+    `CustomResourceDefinition`, `ClusterRole`, `ClusterRoleBinding`, `PriorityClass`, `CDI`
+    (`cdi.kubevirt.io`), `NetworkAddonsConfig` (`networkaddonsoperator.network.kubevirt.io`),
+    `ConsolePlugin` (`console.openshift.io`), and `NodeNetworkConfigurationPolicy`
+    (`nmstate.io`) when `vmBridge` is on. The webhook configurations are not on the list,
+    because the operators create them at runtime and Argo never applies them.
+  - `destinations`: both `openshift-cnv` and `openshift-virtualization-os-images`.
+  - `sourceRepos`: the `helm-charts/kubevirt-stack.git` repo.
+
+  To check before the first sync, save the live project with
+  `oc get appproject <group> -n <argo ns> -o yaml`, render the chart, and compare the two.
+  Run `grep -E '^kind:' <render> | sort -u` to get the kinds.
 
 ## KubeMacPool's MAC range
 
@@ -201,8 +291,10 @@ both are handled:
 - **virt-operator**: its Deployment *requires* a control-plane node. The vendoring edit
   keeps only the *preference*, for every cluster (`upstream.yaml`).
 - **virt-api and virt-controller**: virt-operator places them on control-plane nodes unless
-  `KubeVirt.spec.infra.nodePlacement` is set. `controlPlaneNodes: false` renders
-  `infra.nodePlacement: {}` (no constraint), as HCO does when it finds no control-plane node.
+  `KubeVirt.spec.infra.nodePlacement` is set. `controlPlaneNodes: false`, the default,
+  renders `infra.nodePlacement: {}` (no constraint), as HCO does when it finds no
+  control-plane node. It schedules on clusters that do have control-plane nodes too, just
+  without preferring them; set `true` on such a cluster to keep the upstream placement.
 
 CDI, network-addons and the plugin have no such rule.
 
@@ -212,8 +304,8 @@ them came back on workers, none Pending, every settings object stayed Available,
 started on a worker. A real hosted cluster has not been tried yet.
 
 On such a cluster:
-- set `controlPlaneNodes: false`, plus `kubevirt.spec.infra.replicas: 1` if it has fewer
-  than two workers;
+- `controlPlaneNodes: false` is the default; set `kubevirt.spec.infra.replicas: 1` if it has
+  fewer than two workers;
 - KubeVirt's control pods share the workers with the VMs (about six small pods). To keep
   them off VM workers, label a few workers and set `kubevirt.spec.infra.nodePlacement`;
 - the workers must expose `/dev/kvm`. If they are VMs themselves, nested virtualization

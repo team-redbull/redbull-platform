@@ -3,10 +3,25 @@ Read access to the boot-image namespace for every user, as OpenShift Virtualizat
 it. The plugin picks namespace openshift-cnv (where everything here lives) only when it can
 see a project named openshift-virtualization-os-images; values.yaml, osImages.
 
-The namespace itself comes from outside the chart, like every namespace here.
+The namespace is rendered here too (osImages.createNamespace): under day2 nothing else
+creates it, because CreateNamespace=true covers only the Application's destination,
+openshift-cnv. Wave -1 so it exists before the Role; Delete=false,Prune=false so removing
+or pruning the app never takes it with it.
 */ -}}
 {{- if .Values.osImages.enabled }}
 {{- $_ := include "kvstack.namespace" . }}
+{{- if .Values.osImages.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.osImages.namespace }}
+  labels:
+    {{- include "kvstack.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+---
+{{- end }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

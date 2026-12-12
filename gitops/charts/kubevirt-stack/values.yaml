@@ -14,10 +14,16 @@
 # names (openshift-cnv, kubevirt-kubevirt-hyperconverged), never by asking what is
 # installed. Use any other namespace and its pages hang on "loading".
 #
-# The namespace itself is NOT created here (no chart in this repo creates one). It needs:
+# Installed through gitops day2 (README, "Installing it with day2"). This file holds the
+# fleet defaults: a KV cluster needs no values of its own, only the exceptions the README
+# lists, in its sig folder. Argo CD settings live only in the sig's kubevirt-stack.yaml.
+#
+# Namespace openshift-cnv is NOT rendered here. day2 creates it (CreateNamespace=true, the
+# Application's destination) and labels it (managedNamespaceMetadata):
 #   openshift.io/cluster-monitoring: "true"       platform Prometheus scrapes it
 #   pod-security.kubernetes.io/enforce: privileged  virt-handler and the CNI pods are privileged
-# and namespace openshift-virtualization-os-images must exist too (see osImages below).
+# CreateNamespace creates only that one, so the chart renders the second namespace it
+# needs, openshift-virtualization-os-images, itself (osImages below).
 
 # REQUIRED (while networkAddons is enabled): global.cluster.name, the cluster's name,
 # EXACTLY the name of its day1 file, e.g. ocp4-prod-kv-five-az1-a. day2 passes it to
@@ -38,8 +44,10 @@ global:
 #     unless kubevirt.spec.infra.nodePlacement is set. false renders
 #     `infra.nodePlacement: {}` (no constraint at all), exactly what HyperConverged does
 #     when it finds no control-plane node. An explicit kubevirt.spec.infra wins.
-# Set false on hosted clusters; on clusters with schedulable control-plane nodes leave true.
-controlPlaneNodes: true
+# false by default: day2's KV clusters are hosted clusters. false also schedules fine where
+# control-plane nodes exist (no constraint, not "avoid them"); a cluster that wants
+# KubeVirt's control pods on its control plane sets true in its own values.
+controlPlaneNodes: false
 
 # Labels added to everything this chart's templates render (not to the vendored files).
 commonLabels: {}
@@ -309,12 +317,18 @@ monitoring:
 # The console plugin decides it runs on OpenShift Virtualization (namespace openshift-cnv)
 # only if a project named openshift-virtualization-os-images is visible to the user;
 # otherwise it assumes upstream HyperConverged (namespace kubevirt-hyperconverged), which
-# breaks every page. So that namespace must exist (created outside the chart, like every
-# namespace) and this grants every user the same read access OpenShift Virtualization
-# grants there. It stays empty: nothing here imports boot images into it (no SSP).
+# breaks every page. So that namespace must exist, and this grants every user the same
+# read access OpenShift Virtualization grants there. It stays empty: nothing here imports
+# boot images into it (no SSP).
 osImages:
   enabled: true
   namespace: openshift-virtualization-os-images
+  # Render the Namespace itself. day2 has no namespaces release, and Argo CD's
+  # CreateNamespace=true creates only the Application's destination (openshift-cnv), so
+  # nothing else would create this one and the Role below fails "namespace not found".
+  # Rendered with Delete=false,Prune=false: removing the app never deletes it, in case boot
+  # images are ever kept there. false where something else already owns the namespace.
+  createNamespace: true
 
 # ── VM bridge (NodeNetworkConfigurationPolicy) ───────────────────────────────────────
 # Moved verbatim from the openshift-virtualization chart; see its history for the full
