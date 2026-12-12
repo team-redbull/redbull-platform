@@ -120,7 +120,7 @@ components:
 # here, or if two images would land in one mirror repository. Adding a source here means adding
 # its line to every KV cluster's day1 imageContentSources (README, Air-gapped).
 mirror:
-  # [FILLED] is the registry host: airgap-images.sh push --registry fills it in, never edit it here.
+  # [FILLED] is the registry host: filled in on the air-gapped side, never here.
   root: "[FILLED]/redbull-docker/kubevirt-stack"
   sources:
     quay.io/kubevirt: kubevirt

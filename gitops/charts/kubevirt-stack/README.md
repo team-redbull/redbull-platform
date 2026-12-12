@@ -26,7 +26,7 @@ cluster needs only digest mirrors; see [Air-gapped](#air-gapped-hosted-kv-cluste
 - `files/upstream/digests.yaml`, `files/upstream/mirror/`: also written by `vendor.py`. The
   digests the templates render, and the image lists and day1 lines for the air-gapped side
   ([Air-gapped](#air-gapped-hosted-kv-clusters)).
-- `airgap-images.sh`: carries the images across the air gap as tar files, with podman.
+- `airgap-images.sh`: saves the images as tar files, with podman, for the air gap.
 - `templates/`: everything HCO used to create on top. `settings.yaml` holds the three
   operators' settings objects (KubeVirt, CDI, NetworkAddonsConfig), whose specs are
   plain values. The other templates are the console plugin and its registration Job, the
@@ -153,26 +153,25 @@ per group (`mapping-common.txt`, every cluster; `mapping-<minor>.txt`, the conso
 root is `[FILLED]/redbull-docker/kubevirt-stack` (`upstream.yaml`, `mirror`); `[FILLED]`
 stays in git and becomes the registry host only on the air-gapped side.
 
-1. **Carry the images across** with [`airgap-images.sh`](airgap-images.sh). It needs only
-   podman (and curl on the connected side), on Linux:
+1. **Save the images** with [`airgap-images.sh`](airgap-images.sh), on a Linux machine with
+   podman and internet. It reads the image lists of that tag from GitHub:
    ```bash
-   # connected side: reads the image lists of that tag from GitHub, one tar per image
-   ./airgap-images.sh save --ref kubevirt-stack/v0.6.0 --openshift 4.22
-   # carry the directory it wrote (kubevirt-stack-images-kubevirt-stack_v0.6.0/) across, then:
-   podman login <host>
-   kubevirt-stack-images-kubevirt-stack_v0.6.0/airgap-images.sh push --registry <host>
+   ./airgap-images.sh --ref kubevirt-stack/v0.6.0
    ```
-   `save` always includes the common images and adds those of each `--openshift` minor (all
-   minors when none is given). A 4.22 bundle is about 13 GB: 12.3 GB common, about 0.5 GB
-   per minor. Re-running `save` resumes. `push` checks the bundle's checksums first, then
-   checks that the registry serves every image under the digest the chart pulls, and writes
-   `image-content-sources.<host>.yaml` for step 2. Options: `./airgap-images.sh --help`.
+   It writes `kubevirt-stack-images-kubevirt-stack_v0.6.0/`: `images/<name>.tar`, one per
+   image, plus `mapping-*.txt` (source=destination of each image) and
+   `image-content-sources.yaml`. By default it saves the console plugin and `oc` of every
+   OpenShift minor the chart supports; `--openshift 4.22` (repeatable) keeps only those you
+   run. About 12.3 GB, plus about 0.5 GB per minor. Re-running resumes. Options:
+   `./airgap-images.sh --help`.
 
-   Why not `podman save`/`podman load`: they keep one architecture, and `podman push` writes
-   a new manifest, so the registry would hold every image under a different digest and each
-   pull would miss the mirror (verified: the coredns image came back as another digest). The
-   script runs skopeo **inside podman** (the image travels in the bundle) and saves each
-   image in skopeo's `dir:` format, which keeps the manifest list byte for byte.
+   Each tar holds one image in skopeo's `dir:` format, all architectures, manifests byte for
+   byte (skopeo runs inside podman, nothing to install). **Push them to the mirror only with
+   a tool that keeps the digest**, to the destination in `mapping-*.txt` with `[FILLED]` as
+   the registry host. `podman load` + `podman push` does not: it keeps one architecture and
+   writes a new manifest, so the mirror would hold every image under another digest and each
+   pull would miss it (verified with the coredns image). Check afterwards that the registry
+   serves the digest the chart pulls: the source digest in `mapping-*.txt`.
 2. **Add the `imageContentSources` lines** of `image-content-sources.yaml` to every KV
    cluster's day1 file, next to the entries it already has (hostedclusters-setup merges the
    mirrors of one source, so an existing `ghcr.io/kubevirt` entry keeps working).
