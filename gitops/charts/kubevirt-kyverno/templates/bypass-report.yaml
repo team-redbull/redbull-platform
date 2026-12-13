@@ -1,0 +1,60 @@
+{{- if .Values.bypassReport.enabled }}
+{{- $del := .Values.global.labels.allowDeletion }}
+{{- $edit := .Values.global.labels.allowEdit }}
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kubevirt-kyverno-bypass-labels
+  labels:
+    {{- include "kvk.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: Forgotten bypass labels
+    policies.kyverno.io/description: >-
+      Background scan only, never blocks anything. Lists every guarded object that still
+      carries {{ $del }}=true or {{ $edit }}=true in the PolicyReports, so a break-glass
+      label does not stay on for good. Read them with: oc get policyreports -A
+spec:
+  validationActions:
+    - Audit
+  evaluation:
+    admission:
+      enabled: false
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["kubevirt.io"]
+        apiVersions: ["v1"]
+        resources: ["virtualmachines"]
+        operations: ["CREATE", "UPDATE"]
+      - apiGroups: ["cdi.kubevirt.io"]
+        apiVersions: ["v1beta1"]
+        resources: ["datavolumes"]
+        operations: ["CREATE", "UPDATE"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["persistentvolumeclaims"]
+        operations: ["CREATE", "UPDATE"]
+      {{- if .Values.nad.enabled }}
+      - apiGroups: ["k8s.cni.cncf.io"]
+        apiVersions: ["v1"]
+        resources: ["network-attachment-definitions"]
+        operations: ["CREATE", "UPDATE"]
+      {{- end }}
+      {{- if .Values.nncp.enabled }}
+      - apiGroups: ["nmstate.io"]
+        apiVersions: ["v1"]
+        resources: ["nodenetworkconfigurationpolicies"]
+        operations: ["CREATE", "UPDATE"]
+      {{- end }}
+  validations:
+    - expression: >-
+        !({{ include "kvk.hasLabel" (dict "obj" "object" "key" $del) }}) &&
+        !({{ include "kvk.hasLabel" (dict "obj" "object" "key" $edit) }})
+      message: "[kubevirt-kyverno] This object still carries a bypass label, so its guard is off. Remove the label once you are done."
+      messageExpression: >-
+        '[kubevirt-kyverno] ' + object.kind + ' ' + (object.metadata.?namespace.orValue('') != '' ? object.metadata.namespace + '/' : '') +
+        object.metadata.name + ' still carries a bypass label ({{ $del }} or {{ $edit }}), so its guard is off. ' +
+        'Remove it once you are done: oc label ' + object.kind.lowerAscii() + ' ' + object.metadata.name +
+        (object.metadata.?namespace.orValue('') != '' ? ' -n ' + object.metadata.namespace : '') + ' {{ $del }}- {{ $edit }}-'
+{{- end }}

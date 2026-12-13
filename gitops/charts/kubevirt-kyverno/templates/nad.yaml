@@ -1,0 +1,62 @@
+{{- $p := .Values.nad }}
+{{- if $p.enabled }}
+{{- $del := .Values.global.labels.allowDeletion }}
+{{- $edit := .Values.global.labels.allowEdit }}
+{{- $gitops := include "kvk.celList" .Values.identities.gitops }}
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kubevirt-kyverno-nad
+  labels:
+    {{- include "kvk.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: VM NetworkAttachmentDefinition
+    policies.kyverno.io/description: >-
+      Every worker-node VM's NIC comes from this NAD. Deleting it or changing its config does
+      not hurt running VMs, but every VM restart, live migration and node drain fails after it.
+      Deletion needs {{ $del }}=true on the NAD, from anyone (Argo CD included). A config change
+      needs the GitOps identity, or {{ $edit }}=true. Guarded namespaces: {{ $p.namespaces | default list | join ", " | default "all" }}.
+spec:
+  {{- include "kvk.commonSpec" (dict "root" . "p" $p) | nindent 2 }}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["k8s.cni.cncf.io"]
+        apiVersions: ["v1"]
+        resources: ["network-attachment-definitions"]
+        operations: ["DELETE", "UPDATE"]
+  matchConditions:
+    {{- include "kvk.notSystem" . | nindent 4 }}
+    {{- with $p.namespaces }}
+    - name: guarded-namespace
+      expression: >-
+        request.namespace in {{ include "kvk.celList" . }}
+    {{- end }}
+    # Label and annotation changes pass, so the bypass label can be set.
+    - name: delete-or-config-change
+      expression: >-
+        request.operation == 'DELETE' ||
+        object.?spec.?config.orValue('') != oldObject.?spec.?config.orValue('')
+    # A config change from git (Argo CD) never reaches Kyverno.
+    - name: not-a-gitops-change
+      expression: >-
+        !(request.operation == 'UPDATE' && request.userInfo.username in {{ $gitops }})
+  variables:
+    - name: isDelete
+      expression: "request.operation == 'DELETE'"
+    - name: display
+      expression: "'NetworkAttachmentDefinition ' + oldObject.metadata.namespace + '/' + oldObject.metadata.name"
+  validations:
+    - expression: >-
+        variables.isDelete ?
+        {{ include "kvk.hasLabel" (dict "obj" "oldObject" "key" $del) }} :
+        {{ include "kvk.hasLabel" (dict "obj" "oldObject" "key" $edit) }}
+      message: "[kubevirt-kyverno] This NetworkAttachmentDefinition carries every worker-node VM's network."
+      messageExpression: >-
+        variables.isDelete ?
+        '[kubevirt-kyverno] [' + request.userInfo.username + '] Deleting ' + variables.display + ' is blocked: every worker-node VM attaches to it, and after it is gone ' +
+        'no VM can restart, live-migrate or be drained. To delete it anyway, first run: ' +
+        {{ include "kvk.labelCmd" (dict "resource" "net-attach-def" "key" $del "namespaced" true) }} :
+        '[kubevirt-kyverno] [' + request.userInfo.username + '] Changing the config of ' + variables.display + ' is blocked: change it in git (kubevirt-stack) instead. ' +
+        'To change it by hand anyway, first run: ' +
+        {{ include "kvk.labelCmd" (dict "resource" "net-attach-def" "key" $edit "namespaced" true) }}
+{{- end }}

@@ -1,0 +1,14 @@
+apiVersion: v2
+name: kubevirt-kyverno
+description: >-
+  Kyverno ValidatingPolicies that guard what a KubeVirt cluster's hosted-cluster worker
+  nodes depend on: the VirtualMachines, their running instances and disks, the VM NAD
+  and the VM bridge NNCP.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - kyverno
+  - kubevirt
+annotations:
+  kubevirt-kyverno/requires: "Kyverno serving policies.kyverno.io/v1 ValidatingPolicy (tested with Kyverno v1.20.0 on OpenShift 4.22)"

@@ -1,0 +1,46 @@
+{{- $p := .Values.vmDelete }}
+{{- if $p.enabled }}
+{{- $del := .Values.global.labels.allowDeletion }}
+{{- $deleters := include "kvk.celList" .Values.identities.vmDeleters }}
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kubevirt-kyverno-vm-delete
+  labels:
+    {{- include "kvk.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: VirtualMachine deletion
+    policies.kyverno.io/description: >-
+      Every VM here is an OpenShift worker node of a hosted cluster. Only the workflow
+      automation (identities.vmDeleters) may delete one, and only a VM a workflow created
+      ({{ $p.requireCreatedByLabel }} label). Anyone else must label the VM {{ $del }}=true first.
+spec:
+  {{- include "kvk.commonSpec" (dict "root" . "p" $p) | nindent 2 }}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["kubevirt.io"]
+        apiVersions: ["v1"]
+        resources: ["virtualmachines"]
+        operations: ["DELETE"]
+  matchConditions:
+    {{- include "kvk.notSystem" . | nindent 4 }}
+    # The workflow deleting a VM it created never reaches Kyverno.
+    - name: not-a-workflow-delete
+      expression: >-
+        !(request.userInfo.username in {{ $deleters }} &&
+        '{{ $p.requireCreatedByLabel }}' in oldObject.?metadata.?labels.orValue({}))
+  variables:
+    - name: isDeleter
+      expression: >-
+        request.userInfo.username in {{ $deleters }}
+  validations:
+    - expression: "{{ include "kvk.hasLabel" (dict "obj" "oldObject" "key" $del) }}"
+      message: "[kubevirt-kyverno] Deleting this VirtualMachine is blocked: it is an OpenShift worker node."
+      messageExpression: >-
+        variables.isDeleter ?
+        '[kubevirt-kyverno] ' + request.userInfo.username + ' may only delete VMs a workflow created, and VirtualMachine ' +
+        oldObject.metadata.namespace + '/' + oldObject.metadata.name + ' has no {{ $p.requireCreatedByLabel }} label.' :
+        '[kubevirt-kyverno] [' + request.userInfo.username + '] Deleting VirtualMachine ' + oldObject.metadata.namespace + '/' + oldObject.metadata.name +
+        ' is blocked: it is an OpenShift worker node of a hosted cluster. Remove it with the remove-server-from-mce workflow. ' +
+        'To delete it by hand anyway, first run: ' + {{ include "kvk.labelCmd" (dict "resource" "vm" "key" $del "namespaced" true) }}
+{{- end }}

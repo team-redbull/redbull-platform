@@ -1,0 +1,56 @@
+{{- $p := .Values.nncp }}
+{{- if $p.enabled }}
+{{- $del := .Values.global.labels.allowDeletion }}
+{{- $edit := .Values.global.labels.allowEdit }}
+{{- $gitops := include "kvk.celList" .Values.identities.gitops }}
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kubevirt-kyverno-nncp
+  labels:
+    {{- include "kvk.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: NodeNetworkConfigurationPolicy
+    policies.kyverno.io/description: >-
+      An NNCP spec change is applied to every matching node: a wrong port, MTU or
+      state: absent on the VM bridge cuts every worker-node VM off its network. Deleting
+      one leaves the existing node config in place, but new or replaced nodes never get it.
+      Deletion needs {{ $del }}=true, from anyone (Argo CD included). A spec change needs
+      the GitOps identity, or {{ $edit }}=true.
+spec:
+  {{- include "kvk.commonSpec" (dict "root" . "p" $p) | nindent 2 }}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["nmstate.io"]
+        apiVersions: ["v1"]
+        resources: ["nodenetworkconfigurationpolicies"]
+        operations: ["DELETE", "UPDATE"]
+  matchConditions:
+    {{- include "kvk.notSystem" . | nindent 4 }}
+    # Label and annotation changes pass, so the bypass label can be set; status is a subresource.
+    - name: delete-or-spec-change
+      expression: "request.operation == 'DELETE' || object.spec != oldObject.spec"
+    # A spec change from git (Argo CD) never reaches Kyverno.
+    - name: not-a-gitops-change
+      expression: >-
+        !(request.operation == 'UPDATE' && request.userInfo.username in {{ $gitops }})
+  variables:
+    - name: isDelete
+      expression: "request.operation == 'DELETE'"
+  validations:
+    - expression: >-
+        variables.isDelete ?
+        {{ include "kvk.hasLabel" (dict "obj" "oldObject" "key" $del) }} :
+        {{ include "kvk.hasLabel" (dict "obj" "oldObject" "key" $edit) }}
+      message: "[kubevirt-kyverno] This NodeNetworkConfigurationPolicy configures the nodes' VM networking."
+      messageExpression: >-
+        variables.isDelete ?
+        '[kubevirt-kyverno] [' + request.userInfo.username + '] Deleting NodeNetworkConfigurationPolicy ' + oldObject.metadata.name + ' is blocked: nodes added or replaced ' +
+        'after it is gone never get this network config, so VMs cannot run there. To remove the config from the nodes, set its interfaces to ' +
+        'state: absent in git; to delete the object anyway, first run: ' +
+        {{ include "kvk.labelCmd" (dict "resource" "nncp" "key" $del "namespaced" false) }} :
+        '[kubevirt-kyverno] [' + request.userInfo.username + '] Changing NodeNetworkConfigurationPolicy ' + oldObject.metadata.name + ' is blocked: the change is applied to ' +
+        'every matching node, and a mistake cuts every worker-node VM off its network. Change it in git (kubevirt-stack) instead. ' +
+        'To change it by hand anyway, first run: ' +
+        {{ include "kvk.labelCmd" (dict "resource" "nncp" "key" $edit "namespaced" false) }}
+{{- end }}

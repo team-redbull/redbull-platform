@@ -1,0 +1,24 @@
+kubevirt-kyverno is installed. Mode: {{ .Values.global.action }}, failurePolicy: {{ .Values.global.failurePolicy }}.
+
+Check every policy is Ready (a policy that is not Ready usually lacks read RBAC):
+  oc get validatingpolicies -l app.kubernetes.io/name=kubevirt-kyverno
+{{- if ne .Values.global.action "Deny" }}
+
+Nothing is blocked yet ({{ .Values.global.action }}). Run the cluster normally, at least one
+add-server-to-mce and one remove-server-from-mce, then look for violations. Each one is a
+PolicyViolation event whose message names the requester (deletes never reach a PolicyReport,
+and events expire after a few hours, so check while you soak). First make one deliberate
+violation on a throwaway VM and check it shows up, so that an empty list means something:
+  oc get events -n default --field-selector reason=PolicyViolation --sort-by=.eventTime -o custom-columns=TIME:.eventTime,MESSAGE:.message | grep '\[kubevirt-kyverno\]' | grep -v 'bypass label'
+Any violation by the workflows, kubevirt-redfish, Argo CD or a cluster component means a
+missing exemption. When there are none, set global.action: Deny.
+{{- end }}
+{{- if not .Values.identities.gitops }}
+
+WARNING: identities.gitops is empty, so Argo CD is treated like a human: a NAD config or
+NNCP spec change from git will be blocked. Set it to the username Argo CD uses on this cluster.
+{{- end }}
+
+To bypass a guard by hand (label first, then act; remove the label afterwards):
+  oc label vm <name> -n <ns> {{ .Values.global.labels.allowDeletion }}=true   # delete a VM, its VMI/pod, its disks
+  oc label vm <name> -n <ns> {{ .Values.global.labels.allowEdit }}=true       # change a VM's spec

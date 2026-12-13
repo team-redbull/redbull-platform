@@ -1,0 +1,107 @@
+# kubevirt-kyverno — guards for the KubeVirt resources our worker-node VMs depend on.
+#
+# Every VM on a KubeVirt cluster is an OpenShift worker node of a hosted cluster:
+# add-server-to-mce creates it (create-vm, vm-lifecycle-worker SA), kubevirt-redfish
+# powers it and edits its spec while it runs, remove-server-from-mce deletes it
+# (delete-vm, vm-lifecycle-worker SA). These policies let exactly that automation
+# through and stop everyone else, unless the object carries a bypass label.
+#
+# The bypass labels guard against ACCIDENTS (a stray `oc delete`, a console click, a
+# bad manual edit). They are not a security boundary: whoever may label the object may
+# bypass. RBAC is the security boundary. See README.md.
+
+global:
+  # Audit | Warn | Deny. Roll out in Audit, read the PolicyViolation events (README, Rollout), then switch to Deny.
+  action: Audit
+  # Ignore | Fail. What the API server does when Kyverno does not answer.
+  # The exemptions below are evaluated by the API server itself (webhook matchConditions),
+  # so automation never waits on Kyverno either way; Fail only refuses everyone else.
+  # Recommended: Fail, once in Deny. Note that Kyverno removes its webhooks when its
+  # admission controller is scaled to zero, which turns the guards off whatever this says.
+  failurePolicy: Ignore
+  webhookTimeoutSeconds: 10
+
+  # The two-step bypass. The label must already be on the object when the operation
+  # arrives: label first, then delete/edit.
+  labels:
+    allowDeletion: redbull.io/allow-deletion
+    allowEdit: redbull.io/allow-edit
+
+  # Cluster components that must never be blocked. Matched by the API server before
+  # Kyverno is called. Keep these narrow: a broad prefix also exempts any human or
+  # tool that happens to use a ServiceAccount there.
+  system:
+    users:
+      - system:apiserver
+      - system:kube-controller-manager
+      - system:kube-scheduler
+    userPrefixes:
+      - "system:serviceaccount:openshift-cnv:"       # KubeVirt, CDI, CNAO, KubeMacPool (kubevirt-stack's namespace)
+      - "system:serviceaccount:kube-system:"         # garbage collector, namespace controller, PV binder
+      - "system:serviceaccount:openshift-nmstate:"   # kubernetes-nmstate handler
+      - "system:serviceaccount:kyverno:"             # Kyverno itself; change if Kyverno runs elsewhere
+      - "system:node:"                               # kubelets (final pod deletion)
+
+identities:
+  # May delete VMs, but only VMs that carry vmDelete.requireCreatedByLabel (a VM a
+  # workflow made), and their disks. delete-vm / delete-stray-vm / create-vm rollback.
+  vmDeleters:
+    - system:serviceaccount:redbull-workflows:vm-lifecycle-worker
+  # May change a VM's spec, and delete disks (boot ISO claims). kubevirt-redfish power
+  # actions (runStrategy) and VirtualMedia (cdrom0 disk/volume, boot order).
+  vmEditors:
+    - system:serviceaccount:kubevirt-redfish:kubevirt-redfish
+  # The Argo CD identity that applies kubevirt-stack on this cluster: may change the NAD's
+  # config and the NNCP's spec (git review is the guard for planned changes). It is NEVER
+  # exempted by global.system, even if it lives under one of those prefixes (for example
+  # the classic kube-system/argocd-manager). Empty = Argo is treated like a human.
+  gitops: []
+
+vmDelete:
+  enabled: true
+  action: ""            # "" = global.action
+  failurePolicy: ""     # "" = global.failurePolicy
+  requireCreatedByLabel: redbull.io/created-by
+
+vmEdit:
+  enabled: true
+  action: ""
+  failurePolicy: ""
+  # true lets identities.gitops change VM specs too: only needed where VMs are applied
+  # from git (the hosted-cluster-nodes chart).
+  allowGitops: false
+
+vmiDelete:
+  enabled: true
+  action: ""
+  failurePolicy: ""
+
+diskDelete:
+  enabled: true
+  action: ""
+  failurePolicy: ""
+  # Namespaces whose PVCs/DataVolumes are checked: the VM namespaces (add-server-to-mce's
+  # and kubevirt-redfish's chassis namespace). Null = every namespace, which sends every
+  # PVC delete in the cluster through Kyverno: with failurePolicy Fail, a Kyverno outage
+  # would then also refuse operators' PVC deletes (ODF, Argo CD prune, ...).
+  namespaces:
+    - inventory
+
+nad:
+  enabled: true
+  action: ""
+  failurePolicy: ""
+  # Namespaces whose NADs are guarded. Keep it to the VM networks: other operators own
+  # NADs too (openshift-ovn-kubernetes/default) and must stay untouched.
+  namespaces:
+    - openshift-cnv
+
+nncp:
+  enabled: true
+  action: ""
+  failurePolicy: ""
+
+# Background scan (no admission) that lists objects still carrying a bypass label in
+# PolicyReports, so a forgotten break-glass does not stay on for good.
+bypassReport:
+  enabled: true

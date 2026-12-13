@@ -1,0 +1,62 @@
+{{- $p := .Values.vmiDelete }}
+{{- if $p.enabled }}
+{{- $del := .Values.global.labels.allowDeletion }}
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kubevirt-kyverno-vmi-delete
+  labels:
+    {{- include "kvk.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: VirtualMachineInstance and virt-launcher pod deletion
+    policies.kyverno.io/description: >-
+      Deleting a running VMI or its virt-launcher pod pulls the power cord on an OpenShift
+      worker node. Blocked unless the VMI/pod or its VirtualMachine carries {{ $del }}=true.
+      KubeVirt itself (stop, migration) is exempt, and node drains use the eviction API,
+      which this policy does not match.
+spec:
+  {{- include "kvk.commonSpec" (dict "root" . "p" $p) | nindent 2 }}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["kubevirt.io"]
+        apiVersions: ["v1"]
+        resources: ["virtualmachineinstances"]
+        operations: ["DELETE"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["pods"]
+        operations: ["DELETE"]
+  matchConditions:
+    {{- include "kvk.notSystem" . | nindent 4 }}
+    # Only virt-launcher pods; every other pod delete is decided by the API server alone.
+    - name: vmi-or-virt-launcher
+      expression: >-
+        request.resource.resource == 'virtualmachineinstances' ||
+        oldObject.?metadata.?labels[?'kubevirt.io'].orValue('') == 'virt-launcher'
+  variables:
+    - name: isPod
+      expression: "request.resource.resource == 'pods'"
+    # The VM behind it: a VMI has its VM's name; a launcher pod names it in a label.
+    - name: vmName
+      expression: >-
+        variables.isPod ?
+        oldObject.?metadata.?labels[?'vm.kubevirt.io/name'].orValue(oldObject.?metadata.?labels[?'kubevirt.io/domain'].orValue('')) :
+        oldObject.metadata.name
+    - name: vms
+      expression: >-
+        variables.vmName == '' ? [] :
+        resource.List('kubevirt.io/v1', 'virtualmachines', oldObject.metadata.namespace).?items.orValue([])
+        .filter(vm, vm.metadata.name == variables.vmName)
+    - name: vmAllows
+      expression: "variables.vms.exists(vm, {{ include "kvk.hasLabel" (dict "obj" "vm" "key" $del) }})"
+    - name: display
+      expression: >-
+        (variables.isPod ? 'virt-launcher pod ' : 'VirtualMachineInstance ') + oldObject.metadata.namespace + '/' + oldObject.metadata.name
+  validations:
+    - expression: "{{ include "kvk.hasLabel" (dict "obj" "oldObject" "key" $del) }} || variables.vmAllows"
+      message: "[kubevirt-kyverno] Deleting a running VM instance is blocked: it is an OpenShift worker node."
+      messageExpression: >-
+        '[kubevirt-kyverno] [' + request.userInfo.username + '] Deleting ' + variables.display + ' is blocked: it hard-kills a running OpenShift worker node. ' +
+        'Drain or stop the node the normal way. To kill it anyway, first run: oc label vm ' +
+        (variables.vmName != '' ? variables.vmName : '<vm>') + ' -n ' + oldObject.metadata.namespace + ' {{ $del }}=true'
+{{- end }}

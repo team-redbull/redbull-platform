@@ -1,0 +1,70 @@
+{{- $p := .Values.diskDelete }}
+{{- if $p.enabled }}
+{{- $del := .Values.global.labels.allowDeletion }}
+{{- $automation := concat (.Values.identities.vmDeleters | default list) (.Values.identities.vmEditors | default list) }}
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kubevirt-kyverno-disk-delete
+  labels:
+    {{- include "kvk.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: VM disk deletion
+    policies.kyverno.io/description: >-
+      Blocks deleting a PVC or DataVolume that a VirtualMachine still uses (its root disk,
+      its boot ISO), also while the VM is stopped: Kubernetes only protects a PVC while a pod
+      mounts it, and the node would not boot again. The workflow automation and
+      kubevirt-redfish are exempt. Anyone else needs {{ $del }}=true on the disk, or on
+      every VM that uses it. Guarded namespaces: {{ $p.namespaces | default list | join ", " | default "all" }}.
+spec:
+  {{- include "kvk.commonSpec" (dict "root" . "p" $p) | nindent 2 }}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["persistentvolumeclaims"]
+        operations: ["DELETE"]
+      - apiGroups: ["cdi.kubevirt.io"]
+        apiVersions: ["v1beta1"]
+        resources: ["datavolumes"]
+        operations: ["DELETE"]
+  matchConditions:
+    {{- include "kvk.notSystem" . | nindent 4 }}
+    {{- with $p.namespaces }}
+    # Only the VM namespaces: every other PVC/DataVolume delete in the cluster is decided by
+    # the API server alone and never waits on Kyverno (matters with failurePolicy: Fail).
+    - name: vm-namespace
+      expression: >-
+        request.namespace in {{ include "kvk.celList" . }}
+    {{- end }}
+    - name: not-vm-automation
+      expression: >-
+        !(request.userInfo.username in {{ include "kvk.celList" $automation }})
+  variables:
+    - name: name
+      expression: "oldObject.metadata.name"
+    - name: users
+      expression: >-
+        resource.List('kubevirt.io/v1', 'virtualmachines', oldObject.metadata.namespace).?items.orValue([])
+        .filter(vm,
+          vm.?spec.?dataVolumeTemplates.orValue([]).exists(t, t.?metadata.?name.orValue('') == variables.name) ||
+          vm.?spec.?template.?spec.?volumes.orValue([]).exists(v,
+            v.?dataVolume.?name.orValue('') == variables.name ||
+            v.?persistentVolumeClaim.?claimName.orValue('') == variables.name ||
+            v.?ephemeral.?persistentVolumeClaim.?claimName.orValue('') == variables.name))
+    - name: userNames
+      expression: "variables.users.map(vm, vm.metadata.name)"
+    - name: kind
+      expression: "request.resource.resource == 'datavolumes' ? 'DataVolume' : 'PersistentVolumeClaim'"
+  validations:
+    - expression: >-
+        size(variables.users) == 0 ||
+        {{ include "kvk.hasLabel" (dict "obj" "oldObject" "key" $del) }} ||
+        variables.users.all(vm, {{ include "kvk.hasLabel" (dict "obj" "vm" "key" $del) }})
+      message: "[kubevirt-kyverno] Deleting this disk is blocked: a VirtualMachine still uses it."
+      messageExpression: >-
+        '[kubevirt-kyverno] [' + request.userInfo.username + '] Deleting ' + variables.kind + ' ' + oldObject.metadata.namespace + '/' + variables.name +
+        ' is blocked: VirtualMachine(s) ' + variables.userNames.join(', ') + ' still use it, and an OpenShift worker node without its disk never boots again. ' +
+        'Remove the VM with remove-server-from-mce, which deletes its disks too. To delete the disk by hand anyway, first run: oc label ' +
+        (request.resource.resource == 'datavolumes' ? 'dv' : 'pvc') + ' ' + variables.name + ' -n ' + oldObject.metadata.namespace + ' {{ $del }}=true'
+{{- end }}

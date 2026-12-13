@@ -1,0 +1,42 @@
+{{- $p := .Values.vmEdit }}
+{{- if $p.enabled }}
+{{- $edit := .Values.global.labels.allowEdit }}
+{{- $editors := .Values.identities.vmEditors | default list }}
+{{- if $p.allowGitops }}
+{{- $editors = concat $editors (.Values.identities.gitops | default list) }}
+{{- end }}
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: kubevirt-kyverno-vm-edit
+  labels:
+    {{- include "kvk.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: VirtualMachine spec changes
+    policies.kyverno.io/description: >-
+      Only kubevirt-redfish (identities.vmEditors) changes a worker-node VM's spec: power
+      (runStrategy) and VirtualMedia. Anyone else must label the VM {{ $edit }}=true first.
+      Label and annotation changes are not blocked, and the status subresource is not matched.
+spec:
+  {{- include "kvk.commonSpec" (dict "root" . "p" $p) | nindent 2 }}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["kubevirt.io"]
+        apiVersions: ["v1"]
+        resources: ["virtualmachines"]
+        operations: ["UPDATE"]
+  matchConditions:
+    {{- include "kvk.notSystem" . | nindent 4 }}
+    - name: not-a-vm-editor
+      expression: >-
+        !(request.userInfo.username in {{ include "kvk.celList" $editors }})
+    - name: spec-changed
+      expression: "object.spec != oldObject.spec"
+  validations:
+    - expression: "{{ include "kvk.hasLabel" (dict "obj" "oldObject" "key" $edit) }}"
+      message: "[kubevirt-kyverno] Changing this VirtualMachine's spec is blocked: it is an OpenShift worker node."
+      messageExpression: >-
+        '[kubevirt-kyverno] [' + request.userInfo.username + '] Changing the spec of VirtualMachine ' + oldObject.metadata.namespace + '/' + oldObject.metadata.name +
+        ' is blocked: it is an OpenShift worker node of a hosted cluster, and its power state and boot media belong to kubevirt-redfish. ' +
+        'To change it by hand anyway, first run: ' + {{ include "kvk.labelCmd" (dict "resource" "vm" "key" $edit "namespaced" true) }}
+{{- end }}
