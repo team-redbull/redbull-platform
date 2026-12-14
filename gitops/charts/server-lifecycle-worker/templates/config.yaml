@@ -8,6 +8,7 @@ metadata:
 data:
   MCE_CLUSTER: {{ .Values.config.mceCluster | quote }}
   SERVER_SCAN_URL: {{ .Values.config.serverScanUrl | quote }}
+  ASSISTED_SERVICE_NAMESPACE: {{ required "assistedService.namespace must be set: the Assisted Installer's pods are checked there" .Values.assistedService.namespace | quote }}
 {{- if not .Values.secrets.existingSecret }}
 ---
 # Only when no Secret is managed outside this chart. The BMC credentials have

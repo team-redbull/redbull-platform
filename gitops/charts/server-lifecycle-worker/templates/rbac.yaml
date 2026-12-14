@@ -79,6 +79,22 @@ control-plane namespace (`<hc-ns>-<hc>`) and the HostedCluster's own namespace
     then fails the inspection of any host with an Agent (403, nothing
     written), and remove-server is the way to take inventory hosts out.
 
+add-server-to-mce's check of the Assisted Installer, before it allocates a
+server or has a VM made (check_assisted_service, phase
+checking-assisted-service, since 2026-12-14), adds a ClusterRole and a Role
+(`server-lifecycle-worker-assisted-service`), ALWAYS rendered — the check is the
+first call of every install:
+
+  * agentserviceconfigs (agent-install.openshift.io): get, on the one named
+    `agent` only — cluster-scoped, so a ClusterRole. Absent = the run fails at
+    once (AgentServiceConfigMissingError).
+  * pods: list, in `assistedService.namespace` only — a Ready pod of
+    app=assisted-service and app=assisted-image-service; none = the run waits
+    up to 10 min, then fails (AssistedServiceNotRunningError).
+
+Without them a worker of that image answers 403 (BmhPrerequisiteMissingError)
+and every install fails at its first step — so this lands BEFORE the image.
+
 Namespace-scoped by default, because the namespace to write into is a REQUEST
 field. A ClusterRole would let any caller of the install-server API create a
 Secret in any namespace in the cluster; a Role per declared namespace bounds
@@ -170,3 +186,50 @@ subjects:
     name: server-lifecycle-worker
     namespace: {{ .Release.Namespace }}
 {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: server-lifecycle-worker-assisted-service
+rules:
+  - apiGroups: [agent-install.openshift.io]
+    resources: [agentserviceconfigs]
+    resourceNames: [agent]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: server-lifecycle-worker-assisted-service
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: server-lifecycle-worker-assisted-service
+subjects:
+  - kind: ServiceAccount
+    name: server-lifecycle-worker
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: server-lifecycle-worker-assisted-service
+  namespace: {{ .Values.assistedService.namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: server-lifecycle-worker-assisted-service
+  namespace: {{ .Values.assistedService.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: server-lifecycle-worker-assisted-service
+subjects:
+  - kind: ServiceAccount
+    name: server-lifecycle-worker
+    namespace: {{ .Release.Namespace }}

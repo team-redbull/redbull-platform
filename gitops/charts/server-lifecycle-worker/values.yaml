@@ -57,6 +57,13 @@ rbac:
   # Secrets CLUSTER-WIDE (a HostedCluster's admin kubeconfig) — the widest
   # grant this worker holds. Off where no hosted cluster runs.
   hostedClusters: true
+# The Assisted Installer on this MCE. add-server-to-mce checks, before it
+# allocates a server or has a VM made, that the cluster-scoped AgentServiceConfig
+# `agent` exists and that assisted-service and assisted-image-service each have a
+# Ready pod HERE (where the infrastructure operator deploys them: MCE's own
+# namespace). templates/rbac.yaml grants list on pods in this namespace only.
+assistedService:
+  namespace: multicluster-engine
 activityWorker:
   image:
     repository: ghcr.io/team-redbull/server-lifecycle-worker
