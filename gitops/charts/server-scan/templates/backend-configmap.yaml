@@ -9,13 +9,12 @@ metadata:
 data:
   # `required` on the int/bool/enum values only — deploy/README.md,
   # "Configuration notes" has the incident and why the rest stay plain.
-  # `$auth`/`$ldap`/`$adApi` guard against a downstream values.yaml that
+  # `$auth`/`$ldap` guard against a downstream values.yaml that
   # predates the auth block entirely (same section, 2026-09-23 update):
   # dotting into a genuinely absent map panics before `required` gets a
   # chance to give its own clean error.
   {{- $auth := .Values.auth | default dict }}
   {{- $ldap := $auth.ldap | default dict }}
-  {{- $adApi := $auth.adApi | default dict }}
   INVENTORY_SITES: {{ .Values.config.sites | quote }}
   INVENTORY_SITE_BMC_PREFIXES: {{ .Values.config.siteBmcPrefixes | default "" | quote }}
   INVENTORY_GPU_MODELS: {{ .Values.config.gpuModels | quote }}
@@ -30,16 +29,15 @@ data:
   INVENTORY_AVAILABLE_MAX_ATTEMPTS: {{ .Values.config.availableMaxAttempts | default 5 | quote }}
   INVENTORY_CAPACITY_ALIASES: {{ .Values.config.capacityAliases | quote }}
   INVENTORY_MONGO_DB: {{ .Values.db.dbName | default "server-scan" | quote }}
-  # AD login (docs/adr/0034) — the AD API client id, session secret and
-  # both API tokens are secrets, rendered by backend-auth-secret.yaml instead.
+  # AD login (docs/adr/0034) — the LDAP bind user/password, session secret and
+  # the API tokens are secrets, rendered by backend-auth-secret.yaml instead.
   INVENTORY_AUTH_ENABLED: {{ required "auth.enabled must be set" $auth.enabled | quote }}
   INVENTORY_LDAP_SERVER: {{ $ldap.server | quote }}
   INVENTORY_LDAP_PORT: {{ required "auth.ldap.port must be set" $ldap.port | quote }}
   INVENTORY_LDAP_DOMAIN: {{ $ldap.domain | quote }}
   INVENTORY_LDAP_USE_SSL: {{ required "auth.ldap.useSsl must be set" $ldap.useSsl | quote }}
-  INVENTORY_AD_API_URL: {{ $adApi.url | quote }}
-  INVENTORY_AD_API_CA_BUNDLE: {{ $adApi.caBundle | quote }}
-  INVENTORY_AD_API_VERIFY_TLS: {{ required "auth.adApi.verifyTls must be set" $adApi.verifyTls | quote }}
+  {{- /* `default ""`: redbull-platform's values.yaml predates the LDAP group walk (docs/adr/0078). */}}
+  INVENTORY_LDAP_BASE_DN: {{ $ldap.baseDn | default "" | quote }}
   INVENTORY_ADMIN_GROUPS: {{ $auth.adminGroups | quote }}
   INVENTORY_VIEW_GROUPS: {{ $auth.viewGroups | quote }}
   INVENTORY_ADMIN_USERS: {{ $auth.adminUsers | quote }}
@@ -60,14 +58,8 @@ data:
   {{- if hasKey $auth "connectTimeoutSeconds" }}
   INVENTORY_AUTH_CONNECT_TIMEOUT_SECONDS: {{ $auth.connectTimeoutSeconds | quote }}
   {{- end }}
-  {{- if hasKey $auth "requestTimeoutSeconds" }}
-  INVENTORY_AUTH_REQUEST_TIMEOUT_SECONDS: {{ $auth.requestTimeoutSeconds | quote }}
-  {{- end }}
   {{- if hasKey $auth "ldapReceiveTimeoutSeconds" }}
   INVENTORY_LDAP_RECEIVE_TIMEOUT_SECONDS: {{ $auth.ldapReceiveTimeoutSeconds | quote }}
-  {{- end }}
-  {{- if hasKey $auth "adApiRetries" }}
-  INVENTORY_AD_API_RETRIES: {{ $auth.adApiRetries | quote }}
   {{- end }}
   {{- if hasKey $auth "loginDeadlineSeconds" }}
   INVENTORY_AUTH_LOGIN_DEADLINE_SECONDS: {{ $auth.loginDeadlineSeconds | quote }}

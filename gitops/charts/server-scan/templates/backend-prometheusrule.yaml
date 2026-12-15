@@ -204,13 +204,13 @@ spec:
     - name: server-scan.auth
       rules:
         - alert: ServerScanLoginDependencyFailing
-          expr: server_scan:dependency_failure_ratio:rate10m{dependency=~"ldap|ad_api"} > {{ $loginFailRatio }}
+          expr: server_scan:dependency_failure_ratio:rate10m{dependency="ldap"} > {{ $loginFailRatio }}
           for: 10m
           labels:
             severity: warning
           annotations:
             summary: "{{ "{{ $labels.dependency }}" }} calls on the login path are failing ({{ "{{ $value | humanizePercentage }}" }} over 10m)"
-            description: "Logins are returning 503 or needing retries. The API log's `ldap.bind_failed` / `ad_api.attempt_failed` lines carry `reason` (connect_timeout, read_timeout, http_503, ...). `server_scan:dependency_calls:rate5m` splits it by outcome."
+            description: "Logins are returning 503 or needing retries. The API log's `ldap.bind_failed` / `ldap.group_walk_failed` lines carry `reason` (connect_timeout, receive_timeout, bind_rejected, walk_deadline, ...). `server_scan:dependency_calls:rate5m` splits it by outcome."
         - alert: ServerScanLoginSlow
           expr: server_scan:login_duration_seconds:p95 > {{ $loginSlow }}
           for: 10m
@@ -218,7 +218,7 @@ spec:
             severity: warning
           annotations:
             summary: "POST /auth/login p95 is {{ "{{ $value | humanizeDuration }}" }} (normal is well under 1s)"
-            description: "A fleet-wide HTTP latency panel hides this; this reads the login route alone. `server_scan:dependency_call_duration_seconds:p95{dependency=~\"ldap|ad_api\"}` says which hop is slow."
+            description: "A fleet-wide HTTP latency panel hides this; this reads the login route alone. `server_scan:dependency_call_duration_seconds:p95{dependency=\"ldap\"}` says which hop is slow."
         - alert: ServerScanAvailableRecheckFailing
           expr: server_scan:dependency_failure_ratio:rate10m{dependency=~"vendor_.*"} > {{ $loginFailRatio }}
           for: 10m
