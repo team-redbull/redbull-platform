@@ -446,3 +446,9 @@ Helmfile still needs to *fetch the charts*, so mirror both **chart sources** and
   `segments-manager/.github/workflows/build.yml`) must declare
   `permissions: {contents: write, packages: write}` explicitly rather than
   relying on the repo's default setting.
+
+## License
+
+Copyright (c) 2026 the Authors listed in [LICENSE](LICENSE). All rights reserved.
+This repository is visible for viewing only: copying, running, modifying or using it
+in any way requires written permission from all of the Authors.
