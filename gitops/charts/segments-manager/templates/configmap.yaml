@@ -22,4 +22,7 @@ data:
   MONGODB_DB_NAME: {{ .Values.mongodb.dbName | quote }}
   MONGODB_LAYER3_COLLECTION: {{ required "mongodb.layer3Collection is required" .Values.mongodb.layer3Collection | quote }}
   MONGODB_LAYER2_COLLECTION: {{ required "mongodb.layer2Collection is required" .Values.mongodb.layer2Collection | quote }}
+  {{- range $key, $value := include "segments-manager.networkConfig" . | fromJson }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
 
