@@ -1,0 +1,110 @@
+{{- /* Imports other networks' segments from this network's Thanos (python -m src.network_import). Every key is read with `default`: a values file may lack `networkHandoff`. */ -}}
+{{- $nh := .Values.networkHandoff | default dict }}
+{{- $imp := $nh.import | default dict }}
+{{- if $imp.enabled }}
+{{- if not $imp.networks }}
+{{- fail "networkHandoff.import.enabled needs at least one entry in networkHandoff.import.networks." }}
+{{- end }}
+{{- $imports := include "segments-manager.networkImports" . }}
+{{- $mounted := list }}
+{{- range $n := $imp.networks }}{{ if or $n.tokenSecret $n.caConfigMap }}{{ $mounted = append $mounted $n }}{{ end }}{{ end }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ printf "%s-network-import" (include "segments-manager.fullname" .) | trunc 52 | trimSuffix "-" }}
+  labels:
+    {{- include "segments-manager.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-import
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  schedule: {{ $imp.schedule | default "*/5 * * * *" | quote }}
+  suspend: {{ $imp.suspend | default false }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      # The next scheduled run is the retry.
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            # Not the selector labels: the Service must never route to this pod.
+            app.kubernetes.io/name: {{ include "segments-manager.name" . }}-network-import
+            app.kubernetes.io/instance: {{ .Release.Name }}
+            app.kubernetes.io/component: network-import
+        spec:
+          restartPolicy: Never
+          serviceAccountName: default
+          automountServiceAccountToken: false
+          {{- with .Values.image.pullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.podSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: network-import
+              {{- with .Values.securityContext }}
+              securityContext:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["python", "-m", "src.network_import"]
+              env:
+                {{- include "segments-manager.env" . | nindent 16 }}
+                - name: NETWORK_IMPORTS
+                  value: {{ $imports | quote }}
+              resources:
+                {{- toYaml ($imp.resources | default (dict "requests" (dict "cpu" "50m" "memory" "128Mi") "limits" (dict "memory" "512Mi"))) | nindent 16 }}
+              {{- if $mounted }}
+              volumeMounts:
+                - name: network-imports
+                  mountPath: {{ include "segments-manager.networkImportsDir" . }}
+                  readOnly: true
+              {{- end }}
+          {{- if $mounted }}
+          volumes:
+            # Every source is optional: a missing Secret, ConfigMap or key fails that network's import, not the pod.
+            - name: network-imports
+              projected:
+                sources:
+                  {{- range $n := $mounted }}
+                  {{- with $n.tokenSecret }}
+                  - secret:
+                      name: {{ .name }}
+                      optional: true
+                      items:
+                        - key: {{ .key | default "token" }}
+                          path: {{ $n.network }}/token
+                  {{- end }}
+                  {{- with $n.caConfigMap }}
+                  - configMap:
+                      name: {{ .name }}
+                      optional: true
+                      items:
+                        - key: {{ .key | default "service-ca.crt" }}
+                          path: {{ $n.network }}/ca.crt
+                  {{- end }}
+                  {{- end }}
+          {{- end }}
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.affinity }}
+          affinity:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

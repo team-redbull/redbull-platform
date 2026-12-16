@@ -65,3 +65,40 @@ startupProbe:
   initialDelaySeconds: 10
   periodSeconds: 5
   failureThreshold: 12
+# Other networks' segments, carried over the metrics bridge (a port of Server Scan's
+# ADR-0079). Off by default; every key is read with `default`, so a values file
+# without this block renders exactly as before.
+networkHandoff:
+  # This install's network (NETWORK_NAME), e.g. network1: lowercase letters, digits
+  # and inner hyphens, at most 63. Empty: a single-network install.
+  name: ""
+  export:
+    # Serves GET /export/metrics (NETWORK_EXPORT_ENABLED) for the bridge to scrape,
+    # at https://<route host>/export/metrics.
+    enabled: false
+    # {name, key}: an existing Secret whose key (default `token`) becomes
+    # NETWORK_EXPORT_TOKEN, API pod only. Empty: the endpoint is open.
+    tokenSecret: {}
+  import:
+    # The CronJob <release>-network-import (`python -m src.network_import`).
+    enabled: false
+    schedule: "*/5 * * * *"
+    suspend: false
+    # NETWORK_IMPORT_STALE_AFTER_SECONDS, rendered only with import.enabled.
+    staleAfterSeconds: 1800
+    # One entry per remote network, rendered into NETWORK_IMPORTS (JSON):
+    #   - network: network2       # required, unique, not `name`
+    #     url: https://thanos-querier.openshift-monitoring.svc:9091   # required
+    #     mode: thanos            # or direct: url is the other install's /export/metrics
+    #     networkLabel: network   # the label the bridge adds
+    #     maxAgeSeconds: 900      # at least 60
+    #     timeoutSeconds: 60      # positive; omit for the importer's default
+    #     insecureSkipTlsVerify: false
+    #     tokenSecret: {name: segments-manager-thanos-reader, key: token}       # token_file
+    #     caConfigMap: {name: openshift-service-ca.crt, key: service-ca.crt}    # ca_file
+    # Mounted read-only at /var/run/secrets/segments-manager/network-imports/<network>/.
+    # The reader ServiceAccount, its cluster-monitoring-view binding and token Secret
+    # are the operator's to create.
+    networks: []
+    # Empty: requests 50m CPU and 128Mi, memory limit 512Mi.
+    resources: {}

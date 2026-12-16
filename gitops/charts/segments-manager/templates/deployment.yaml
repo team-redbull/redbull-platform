@@ -48,45 +48,17 @@ spec:
               containerPort: {{ .Values.service.targetPort }}
               protocol: TCP
           env:
-            - name: SITE_NETWORKS
-              valueFrom:
-                configMapKeyRef:
-                  name: {{ include "segments-manager.fullname" . }}
-                  key: SITE_NETWORKS
-            - name: SERVER_PORT
-              valueFrom:
-                configMapKeyRef:
-                  name: {{ include "segments-manager.fullname" . }}
-                  key: SERVER_PORT
-            - name: MONGODB_DB_NAME
-              valueFrom:
-                configMapKeyRef:
-                  name: {{ include "segments-manager.fullname" . }}
-                  key: MONGODB_DB_NAME
-            - name: MONGODB_LAYER3_COLLECTION
-              valueFrom:
-                configMapKeyRef:
-                  name: {{ include "segments-manager.fullname" . }}
-                  key: MONGODB_LAYER3_COLLECTION
-            - name: MONGODB_LAYER2_COLLECTION
-              valueFrom:
-                configMapKeyRef:
-                  name: {{ include "segments-manager.fullname" . }}
-                  key: MONGODB_LAYER2_COLLECTION
-            # Served as the OpenAPI info.version and in /api/health, so a client
-            # can tell which build a schema came from.
-            - name: APP_VERSION
-              value: {{ .Values.image.tag | quote }}
-            - name: MONGODB_URL
+            {{- include "segments-manager.env" . | nindent 12 }}
+            {{- $export := (.Values.networkHandoff | default dict).export | default dict }}
+            {{- if and $export.enabled $export.tokenSecret }}
+            {{- $tokenKey := include "segments-manager.keyRef" (list $export.tokenSecret "networkHandoff.export.tokenSecret" "token") }}
+            # Not optional: a missing Secret must stop the pod, never open /export/metrics.
+            - name: NETWORK_EXPORT_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: {{ if .Values.mongodb.existingSecret }}{{ .Values.mongodb.existingSecret }}{{ else }}{{ include "segments-manager.fullname" . }}-mongodb{{ end }}
-                  key: {{ if .Values.mongodb.existingSecret }}{{ .Values.mongodb.existingSecretKey | default "mongodb-url" }}{{ else }}mongodb-url{{ end }}
-            - name: API_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ required "auth.existingSecret is required: create the API-token Secret out-of-band and name it here" .Values.auth.existingSecret }}
-                  key: {{ .Values.auth.existingSecretKey | default "api-token" }}
+                  name: {{ $export.tokenSecret.name }}
+                  key: {{ $tokenKey }}
+            {{- end }}
           {{- with .Values.startupProbe }}
           startupProbe:
             {{- toYaml . | nindent 12 }}
