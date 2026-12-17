@@ -72,6 +72,8 @@ data:
 
   # ── day2 ─────────────────────────────────────────────────────────────────────
   DAY2_CACHE_TTL_SECONDS: {{ .Values.day2.cacheTtlSeconds | quote }}
+  # Asked what a hosted cluster's flavor lists before an add-on is removed (ADR-0075)
+  DAY1_SERVICE_URL: "http://wingman-day1:8001"
 
   # ── OpenShift OAuth ──────────────────────────────────────────────────────────
   OPENSHIFT_OAUTH_HOST: {{ .Values.auth.openshiftOAuthHost | quote }}
