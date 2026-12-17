@@ -29,6 +29,24 @@ data:
   INVENTORY_AVAILABLE_MAX_ATTEMPTS: {{ .Values.config.availableMaxAttempts | default 5 | quote }}
   INVENTORY_CAPACITY_ALIASES: {{ .Values.config.capacityAliases | quote }}
   INVENTORY_MONGO_DB: {{ .Values.db.dbName | default "server-scan" | quote }}
+  {{- /* Several networks (docs/adr/0079). `default`/`hasKey`: redbull-platform's values.yaml predates `networkHandoff`. */}}
+  {{- $nh := .Values.networkHandoff | default dict }}
+  {{- $nhExport := $nh.export | default dict }}
+  {{- $nhImport := $nh.import | default dict }}
+  {{- $nhName := $nh.name | default "" | toString }}
+  {{- if and $nhName (or (gt (len $nhName) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $nhName))) }}
+  {{- fail (printf "networkHandoff.name %q must be lowercase letters, digits and inner hyphens, at most 63 characters." $nhName) }}
+  {{- end }}
+  INVENTORY_NETWORK_NAME: {{ $nhName | quote }}
+  INVENTORY_NETWORK_EXPORT_ENABLED: {{ ternary $nhExport.enabled false (hasKey $nhExport "enabled") | quote }}
+  {{- $nhChunk := ternary $nhExport.chunkChars 2000 (hasKey $nhExport "chunkChars") | int }}
+  {{- if lt $nhChunk 256 }}
+  {{- fail (printf "networkHandoff.export.chunkChars must be at least 256, got %d." $nhChunk) }}
+  {{- end }}
+  INVENTORY_NETWORK_EXPORT_DOCUMENTS: {{ ternary $nhExport.documents true (hasKey $nhExport "documents") | quote }}
+  INVENTORY_NETWORK_EXPORT_EVENTS: {{ ternary $nhExport.events false (hasKey $nhExport "events") | quote }}
+  INVENTORY_NETWORK_EXPORT_CHUNK_CHARS: {{ $nhChunk | quote }}
+  INVENTORY_NETWORK_IMPORT_STALE_AFTER_SECONDS: {{ ternary $nhImport.staleAfterSeconds 1800 (hasKey $nhImport "staleAfterSeconds") | int | quote }}
   # AD login (docs/adr/0034) — the LDAP bind user/password, session secret and
   # the API tokens are secrets, rendered by backend-auth-secret.yaml instead.
   INVENTORY_AUTH_ENABLED: {{ required "auth.enabled must be set" $auth.enabled | quote }}

@@ -36,6 +36,9 @@ older platform values.yaml lack `collectors.auditRetention`, which means report-
 {{- $arReportOnly := ternary $ar.reportOnly true (hasKey $ar "reportOnly") }}
 {{- $arDays := ternary $ar.retentionDays 180 (hasKey $ar "retentionDays") | int }}
 {{- $arSlack := .Values.metrics.prometheusRule.auditRetentionSlackDays | default 14 | int }}
+{{- /* The network-import alert (docs/adr/0079), rendered only while this install imports. Read with `default`: the platform values.yaml predates both keys. */ -}}
+{{- $netImportOn := ((.Values.networkHandoff | default dict).import | default dict).enabled | default false }}
+{{- $netStale := .Values.metrics.prometheusRule.networkImportStaleSeconds | default 1800 }}
 {{- /*
 The pod rules (README "API and frontend pod rules") have two modes, metrics.prometheusRule.evaluationScope.
 `leaf-prometheus` (default) labels the PrometheusRule so the user-workload Prometheus evaluates it, and
@@ -459,5 +462,28 @@ spec:
           annotations:
             summary: "The oldest audit event is {{ "{{ $value | humanizeDuration }}" }} old, past the {{ $arDays }}-day retention plus {{ $arSlack }} days of slack"
             description: "The retention job is not keeping up: it is not running, failing, or suspended. Look at the newest `prune-events` Job's logs for `audit_retention.failed`. Expected once, right after `reportOnly` is set to false, until the first weekly runs have drained the backlog."
+{{- end }}
+{{- if $netImportOn }}
+
+    # Imports from other networks (docs/adr/0079). Every API replica exports these, so `max by`
+    # collapses the replicas (and any prometheus/prometheus_replica label), as the fleet rules do.
+    - name: server-scan.network.rules
+      interval: 30s
+      rules:
+        - record: server_scan:network_import_ok:max
+          expr: max by (namespace, source_network) (server_scan_network_import_ok)
+        - record: server_scan:network_import_age_seconds
+          expr: time() - max by (namespace, source_network) (server_scan_network_import_last_success_timestamp_seconds)
+
+    - name: server-scan.network
+      rules:
+        - alert: ServerScanNetworkImportStale
+          expr: server_scan:network_import_age_seconds > {{ $netStale }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The inventory imported from {{ "{{ $labels.source_network }}" }} was last refreshed {{ "{{ $value | humanizeDuration }}" }} ago, over {{ $netStale }}s"
+            description: "No `network-import` run has imported that network since; the API keeps serving its last good copy. `server_scan:network_import_ok:max` is 0 while the latest run failed. The newest Job's log (`oc get jobs -n {{ .Release.Namespace }}`) says why: Thanos unreachable or refusing the token or CA, or no series within maxAgeSeconds, which means the bridge or the exporting install has stopped."
 {{- end }}
 {{- end }}

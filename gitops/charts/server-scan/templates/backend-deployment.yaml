@@ -134,6 +134,15 @@ spec:
               value: /etc/aci-idrac-ca/ca.pem
             {{- end }}
             {{- end }}
+            {{- $nhExport := (.Values.networkHandoff | default dict).export | default dict }}
+            {{- if and $nhExport.enabled $nhExport.tokenSecret }}
+            # The bearer token GET /export/metrics requires (docs/adr/0079). Not optional: a missing Secret must not open the endpoint.
+            - name: INVENTORY_NETWORK_EXPORT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $nhExport.tokenSecret }}
+                  key: {{ $nhExport.tokenKey | default "token" }}
+            {{- end }}
             {{- if $rf.enabled }}
             - name: INVENTORY_REDFISH_INVENTORY_FILE
               value: /etc/redfish/inventory.toml

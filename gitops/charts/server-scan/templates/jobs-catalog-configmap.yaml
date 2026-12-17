@@ -12,6 +12,7 @@
 {{- $rj := $rn.job | default dict }}
 {{- $rnOn := not (not (and (ternary $rj.enabled true (hasKey $rj "enabled")) $rn.url (or (and $rn.username $rn.password) $rn.existingSecret))) }}
 {{- $aci := .Values.aci | default dict }}
+{{- $nhImport := (.Values.networkHandoff | default dict).import | default dict }}
 {{- $rel := .Release.Name }}
 {{- $jobs := list
   (dict "name" (printf "%s-prune-servers" $rel) "enabled" ($pr.enabled | default false))
@@ -19,6 +20,7 @@
   (dict "name" (printf "%s-warranty-sync" $rel) "enabled" $wsOn)
   (dict "name" (printf "%s-rename-fleet" $rel) "enabled" $rnOn)
   (dict "name" (printf "%s-aci-map" $rel) "enabled" ($aci.enabled | default false))
+  (dict "name" (printf "%s-network-import" $rel) "enabled" ($nhImport.enabled | default false))
 }}
 apiVersion: v1
 kind: ConfigMap

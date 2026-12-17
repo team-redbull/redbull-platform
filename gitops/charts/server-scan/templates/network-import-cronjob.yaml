@@ -1,0 +1,93 @@
+{{- /* Imports other networks' exported inventory every 5 minutes (tools.import_network, docs/adr/0079). Every key is read tolerantly: the platform repo's values.yaml may lack `networkHandoff`. */ -}}
+{{- $nh := .Values.networkHandoff | default dict }}
+{{- $imp := $nh.import | default dict }}
+{{- $c := .Values.collectors | default dict }}
+{{- if $imp.enabled }}
+{{- if not $imp.networks }}
+{{- fail "networkHandoff.import.enabled needs at least one entry in networkHandoff.import.networks." }}
+{{- end }}
+{{- $imports := include "serverScan.networkImports" . }}
+{{- $withSecret := list }}
+{{- range $n := $imp.networks }}{{ if $n.tokenSecret }}{{ $withSecret = append $withSecret $n }}{{ end }}{{ end }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-network-import
+  labels:
+    server-scan.io/triggerable: "true"
+    app.kubernetes.io/name: {{ .Release.Name }}-network-import
+    app.kubernetes.io/component: maintenance
+    app.kubernetes.io/part-of: server-scan
+spec:
+  schedule: {{ $imp.schedule | default "*/5 * * * *" | quote }}
+  {{- with $c.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  suspend: {{ $imp.suspend | default false }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      {{- if $c.jobTtlSeconds }}
+      ttlSecondsAfterFinished: {{ $c.jobTtlSeconds }}
+      {{- end }}
+      backoffLimit: {{ ternary $imp.backoffLimit 0 (hasKey $imp "backoffLimit") }}
+      activeDeadlineSeconds: {{ $imp.activeDeadlineSeconds | default 600 }}
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: network-import
+              image: {{ include "serverScan.apiImage" . | quote }}
+              imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+              command: ["python3", "-m", "tools.import_network"]
+              env:
+                - name: INVENTORY_ENVIRONMENT
+                  value: production
+                # No login here, so no AD settings or session secret in this pod.
+                - name: INVENTORY_AUTH_ENABLED
+                  value: "false"
+                - name: INVENTORY_NETWORK_IMPORTS
+                  value: {{ $imports | quote }}
+                {{- include "serverScan.dbEnv" . | nindent 16 }}
+              envFrom:
+                - configMapRef:
+                    name: {{ .Release.Name }}-api-config
+              resources:
+                {{- toYaml ($imp.resources | default (dict "requests" (dict "cpu" "50m" "memory" "128Mi") "limits" (dict "memory" "512Mi"))) | nindent 16 }}
+              {{- if $withSecret }}
+              volumeMounts:
+                - name: network-imports
+                  mountPath: /var/run/secrets/server-scan/network-imports
+                  readOnly: true
+              {{- end }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                seccompProfile:
+                  type: RuntimeDefault
+          {{- if $withSecret }}
+          volumes:
+            - name: network-imports
+              projected:
+                sources:
+                  {{- range $n := $withSecret }}
+                  - secret:
+                      name: {{ $n.tokenSecret }}
+                      # A missing Secret or key fails that network's import (exit 3), not the mount.
+                      optional: true
+                      items:
+                        - key: {{ $n.tokenKey | default "token" }}
+                          path: {{ $n.network }}/token
+                        {{- with $n.caKey }}
+                        - key: {{ . }}
+                          path: {{ $n.network }}/ca.crt
+                        {{- end }}
+                  {{- end }}
+          {{- end }}
+{{- end }}

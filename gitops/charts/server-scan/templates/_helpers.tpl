@@ -100,3 +100,63 @@ block at all (the platform repo's, until it adds one) gets values.yaml's default
   "INVENTORY_ACI_BCS_TIMEOUT_SECONDS" (ternary $aci.bcsTimeoutSeconds 30 (hasKey $aci "bcsTimeoutSeconds") | toString)
   | toJson -}}
 {{- end }}
+
+{{- /* INVENTORY_NETWORK_IMPORTS as JSON, from networkHandoff.import.networks (docs/adr/0079). Fails the render on what the importer would refuse. Every key is read tolerantly: the platform repo's values.yaml may lack `networkHandoff`. */}}
+{{- define "serverScan.networkImports" -}}
+{{- $nh := .Values.networkHandoff | default dict -}}
+{{- $imp := $nh.import | default dict -}}
+{{- $own := $nh.name | default "" | toString -}}
+{{- $dir := "/var/run/secrets/server-scan/network-imports" -}}
+{{- $seen := list -}}
+{{- $out := list -}}
+{{- range $i, $n := $imp.networks | default list -}}
+{{- $name := $n.network | default "" | toString -}}
+{{- if not $name -}}
+{{- fail (printf "networkHandoff.import.networks[%d] has no `network` name." $i) -}}
+{{- end -}}
+{{- if or (gt (len $name) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $name)) -}}
+{{- fail (printf "networkHandoff.import.networks[%d].network %q must be lowercase letters, digits and inner hyphens, at most 63 characters: it becomes a path segment." $i $name) -}}
+{{- end -}}
+{{- if has $name $seen -}}
+{{- fail (printf "networkHandoff.import.networks lists %q twice." $name) -}}
+{{- end -}}
+{{- if eq $name $own -}}
+{{- fail (printf "networkHandoff.import.networks imports %q, which is networkHandoff.name, this install's own network." $name) -}}
+{{- end -}}
+{{- if not $n.url -}}
+{{- fail (printf "networkHandoff.import.networks[%d] (%s) has no `url`." $i $name) -}}
+{{- end -}}
+{{- $mode := $n.mode | default "thanos" | toString -}}
+{{- if not (has $mode (list "thanos" "direct")) -}}
+{{- fail (printf "networkHandoff.import.networks[%d] (%s): mode must be \"thanos\" or \"direct\", got %q." $i $name $mode) -}}
+{{- end -}}
+{{- if and $n.caKey (not $n.tokenSecret) -}}
+{{- fail (printf "networkHandoff.import.networks[%d] (%s): caKey is read from tokenSecret, which is empty." $i $name) -}}
+{{- end -}}
+{{- if and (hasKey $n "maxAgeSeconds") (lt ($n.maxAgeSeconds | int) 60) -}}
+{{- fail (printf "networkHandoff.import.networks[%d] (%s): maxAgeSeconds must be at least 60, and should cover several bridge scrapes." $i $name) -}}
+{{- end -}}
+{{- if and (hasKey $n "timeoutSeconds") (le ($n.timeoutSeconds | float64) 0.0) -}}
+{{- fail (printf "networkHandoff.import.networks[%d] (%s): timeoutSeconds must be positive." $i $name) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-zA-Z_][a-zA-Z0-9_]*$" ($n.networkLabel | default "network" | toString)) -}}
+{{- fail (printf "networkHandoff.import.networks[%d] (%s): networkLabel must be a Prometheus label name." $i $name) -}}
+{{- end -}}
+{{- $seen = append $seen $name -}}
+{{- $entry := dict
+  "network" $name
+  "url" ($n.url | toString)
+  "mode" $mode
+  "token_file" (ternary (printf "%s/%s/token" $dir $name) "" (not (empty $n.tokenSecret)))
+  "ca_file" (ternary (printf "%s/%s/ca.crt" $dir $name) "" (not (empty $n.caKey)))
+  "insecure_skip_tls_verify" (ternary $n.insecureSkipTlsVerify false (hasKey $n "insecureSkipTlsVerify"))
+  "network_label" ($n.networkLabel | default "network" | toString)
+  "max_age_seconds" (ternary $n.maxAgeSeconds 900 (hasKey $n "maxAgeSeconds") | int)
+-}}
+{{- if hasKey $n "timeoutSeconds" -}}
+{{- $_ := set $entry "timeout_seconds" ($n.timeoutSeconds | float64) -}}
+{{- end -}}
+{{- $out = append $out $entry -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
