@@ -166,6 +166,7 @@
           "description": "Deprecated: removed in 3.52.1 and ignored; delete it (docs/upgrade/3.52.0-to-3.52.1.md): the removed Server Scan area"
         },
         "excludedAgentLabels": {
+          "description": "Agent label keys every agent NodePool excludes (ADR-0065). Set [\"redbull.io/claimed\"] and nothing else: herzi v2.0.1 accepts that one DoesNotExist beside the InfraEnv label, and any other key, or a second one, makes herzi refuse to grow the NodePool's pool. Up to 16 label keys are accepted here.",
           "type": "array",
           "maxItems": 16,
           "uniqueItems": true,
