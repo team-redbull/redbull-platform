@@ -63,19 +63,19 @@ image:
 
   day1:
     repository: ghcr.io/team-redbull/wingman-day1
-    tag: "3.89.1"
+    tag: "3.90.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   day2:
     repository: ghcr.io/team-redbull/wingman-day2
-    tag: "3.89.1"
+    tag: "3.90.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   web:
     repository: ghcr.io/team-redbull/wingman-web
-    tag: "3.89.1"
+    tag: "3.90.0"
     digest: ""
     pullPolicy: IfNotPresent
 
@@ -221,6 +221,12 @@ day1:
   # refills the pools until herzi accepts the zone label. Off, or without clusterStatus: such an InfraEnv is one NodePool.
   zoneLabelSplit:
     enabled: false
+  # The KV clusters' flavor (ADR-0069's 2026-12-19 amendment): Create KV cluster
+  # on a seed builds the new file from the flavor of this name, its newest
+  # version (what it declares, its add-ons, its specName/specVersion header),
+  # and the newest KV cluster gives only the rest. No flavor of that name: the
+  # newest KV cluster alone, as before 3.90.0, and the dialog says so.
+  kvFlavor: kv
 day2:
   cacheTtlSeconds: 15     # GitLab reads, per replica (ADR-0011; at most 60)
 

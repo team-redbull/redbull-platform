@@ -176,6 +176,12 @@
             "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
           }
         },
+        "kvFlavor": {
+          "description": "The flavor Create KV cluster builds a new KV cluster from (ADR-0069's 2026-12-19 amendment): a flavor's name; none of that name, the newest KV cluster alone",
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        },
         "defaultZones": {
           "description": "Every site's zones where an MCE's InfraEnvs are not read (ADR-0072, 2026-12-02): the naming convention's az<n>; [] the day1 repo's zones alone",
           "type": "array",

@@ -2,8 +2,8 @@ apiVersion: v2
 name: wingman
 description: Wingman — GitOps-backed IDP for OpenShift HostedControlPlane cluster management
 type: application
-version: 3.89.1
-appVersion: "3.89.1"
+version: 3.90.0
+appVersion: "3.90.0"
 keywords:
   - openshift
   - gitops
