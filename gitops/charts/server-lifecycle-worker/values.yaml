@@ -67,6 +67,6 @@ assistedService:
 activityWorker:
   image:
     repository: ghcr.io/team-redbull/server-lifecycle-worker
-    tag: v1.0.74
+    tag: v1.0.75
     pullPolicy: IfNotPresent
   replicas: 2
