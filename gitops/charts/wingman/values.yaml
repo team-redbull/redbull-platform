@@ -63,19 +63,19 @@ image:
 
   day1:
     repository: ghcr.io/team-redbull/wingman-day1
-    tag: "3.90.1"
+    tag: "3.91.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   day2:
     repository: ghcr.io/team-redbull/wingman-day2
-    tag: "3.90.1"
+    tag: "3.91.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   web:
     repository: ghcr.io/team-redbull/wingman-web
-    tag: "3.90.1"
+    tag: "3.91.0"
     digest: ""
     pullPolicy: IfNotPresent
 
@@ -478,6 +478,44 @@ quickLinks:
   #           url: https://argocd.example.internal
   #           icon: argocd
   sections: []
+
+# ── Other networks (ADR-0081): another network's Wingman, read-only ──────────
+# Off by default; a values file without this block renders as before. The
+# operator's metrics bridge scrapes one network's export into the main
+# network's Thanos (adding network="<name>"); day1 there imports it every
+# import.intervalSeconds into memory and the web shows it read-only behind
+# the top bar's network switch. The names are segments-manager's and
+# server-scan's (redbull-platform's networkHandoff).
+networkHandoff:
+  # NETWORK_NAME: this install's network (a DNS label), e.g. network1; empty:
+  # a single-network install.
+  networkName: ""
+  export:
+    # NETWORK_EXPORT_ENABLED: day1 serves GET /export/metrics and nginx routes
+    # it, for the bridge to scrape at https://<route host>/export/metrics.
+    enabled: false
+    # {name, key}: an existing Secret whose key (default `token`) becomes
+    # NETWORK_EXPORT_TOKEN on day1. Empty: the export is open to whoever
+    # reaches the route. Never the token itself in values.
+    tokenSecret: {}
+  import:
+    enabled: false
+    intervalSeconds: 300      # NETWORK_IMPORT_INTERVAL_SECONDS, 30 to 3600
+    staleAfterSeconds: 1800   # NETWORK_IMPORT_STALE_AFTER_SECONDS, at least 60
+    # One entry per other network, rendered into NETWORK_IMPORTS (JSON):
+    #   - network: network2       # required, unique, not networkName
+    #     url: https://thanos-querier.openshift-monitoring.svc:9091   # required
+    #     mode: thanos            # or direct: url is the other install's /export/metrics
+    #     networkLabel: network   # the label the bridge adds
+    #     maxAgeSeconds: 900      # at least 60
+    #     timeoutSeconds: 60
+    #     insecureSkipTlsVerify: false
+    #     tokenSecret: {name: wingman-thanos-reader, key: token}            # token_file
+    #     caConfigMap: {name: openshift-service-ca.crt, key: service-ca.crt} # ca_file
+    # Mounted read-only at /var/run/secrets/wingman/network-imports/<network>/.
+    # The reader ServiceAccount, its cluster-monitoring-view binding and its
+    # token Secret are the operator's to create (docs/ops/networks.md).
+    networks: []
 
 # ── Namespace ──────────────────────────────────────────────────────────────────
 # Override with --namespace on helm install

@@ -41,6 +41,18 @@ groups:
           description: "day1 and day2 report {{ $value }} different versions for an hour; images are moved by hand, so one was probably missed."
           runbook: docs/ops/runbook.md#wingmanversionskew
 
+  - name: wingman.networks
+    rules:
+      - alert: WingmanNetworkImportStale
+        expr: time() - wingman_network_import_last_success_timestamp_seconds > 1800
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} has not imported {{ $labels.source_network }} for 30 minutes"
+          description: "{{ $labels.instance }} shows {{ $labels.source_network }} from a copy over 30 minutes old, or holds none since it started; its page says the import is stale."
+          runbook: docs/ops/runbook.md#wingmannetworkimportstale
+
   - name: wingman.gitlab
     rules:
       - alert: WingmanGitLabTokenRejected

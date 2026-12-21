@@ -113,6 +113,15 @@ data:
           error_page 502 503 504 @api_unavailable;
         }
 
+        {{- if (((.Values.networkHandoff | default dict).export | default dict).enabled) }}
+
+        # This network's export for the metrics bridge (ADR-0081): day1's, exactly this path
+        location = /export/metrics {
+          proxy_pass http://day1;
+          error_page 502 503 504 @api_unavailable;
+        }
+        {{- end }}
+
         # GitLab webhook receiver
         location /api/webhooks/ {
           proxy_pass http://day1;

@@ -47,14 +47,44 @@ spec:
             {{- /* The chart's wingman-secrets, or secrets.existingSecret (ADR-0070) */}}
             - secretRef:
                 name: {{ include "wingman.secretName" . }}
-          {{- if and .Values.serverScan .Values.serverScan.url .Values.serverScan.tokenSecret .Values.serverScan.tokenSecret.name }}
+          {{- if include "wingman.day1HasEnv" . }}
           env:
+            {{- if and .Values.serverScan .Values.serverScan.url .Values.serverScan.tokenSecret .Values.serverScan.tokenSecret.name }}
             # server-scan's viewer token, from an existing Secret (never from values)
             - name: SERVER_SCAN_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.serverScan.tokenSecret.name | quote }}
                   key: {{ .Values.serverScan.tokenSecret.key | default "token" | quote }}
+            {{- end }}
+            {{- /* Other networks (ADR-0081): day1's alone, so not in the shared ConfigMap */}}
+            {{- $nh := .Values.networkHandoff | default dict }}
+            {{- $export := $nh.export | default dict }}
+            {{- $imp := $nh.import | default dict }}
+            {{- if $nh.networkName }}
+            - name: NETWORK_NAME
+              value: {{ $nh.networkName | quote }}
+            {{- end }}
+            {{- if $export.enabled }}
+            - name: NETWORK_EXPORT_ENABLED
+              value: "true"
+            {{- if and $export.tokenSecret $export.tokenSecret.name }}
+            # Not optional: a missing Secret stops the pod rather than open the export
+            - name: NETWORK_EXPORT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $export.tokenSecret.name | quote }}
+                  key: {{ $export.tokenSecret.key | default "token" | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if include "wingman.networkImporting" . }}
+            - name: NETWORK_IMPORTS
+              value: {{ include "wingman.networkImports" . | quote }}
+            - name: NETWORK_IMPORT_INTERVAL_SECONDS
+              value: {{ $imp.intervalSeconds | default 300 | quote }}
+            - name: NETWORK_IMPORT_STALE_AFTER_SECONDS
+              value: {{ $imp.staleAfterSeconds | default 1800 | quote }}
+            {{- end }}
           {{- end }}
           volumeMounts:
             # Quick Links' links file, as a directory so edits reach a running pod (ADR-0052)
@@ -71,6 +101,15 @@ spec:
             - name: mce-tokens
               mountPath: /etc/wingman/mce-tokens
               readOnly: true
+            {{- end }}
+            {{- if include "wingman.networkImporting" . }}
+            {{- range .Values.networkHandoff.import.networks }}
+            {{- if or (and .tokenSecret .tokenSecret.name) (and .caConfigMap .caConfigMap.name) }}
+            - name: network-import-{{ .network }}
+              mountPath: {{ include "wingman.networkImportsDir" $ }}/{{ .network }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
             {{- end }}
           resources:
             {{- toYaml .Values.resources.day1 | nindent 12 }}
@@ -99,4 +138,30 @@ spec:
         - name: mce-tokens
           secret:
             secretName: {{ .Values.clusterStatus.tokensSecretName | quote }}
+        {{- end }}
+        {{- if include "wingman.networkImporting" . }}
+        {{- range .Values.networkHandoff.import.networks }}
+        {{- if or (and .tokenSecret .tokenSecret.name) (and .caConfigMap .caConfigMap.name) }}
+        # Another network's reader token and CA (ADR-0081), read again on each import
+        - name: network-import-{{ .network }}
+          projected:
+            sources:
+              {{- if and .tokenSecret .tokenSecret.name }}
+              - secret:
+                  name: {{ .tokenSecret.name | quote }}
+                  optional: true
+                  items:
+                    - key: {{ .tokenSecret.key | default "token" | quote }}
+                      path: token
+              {{- end }}
+              {{- if and .caConfigMap .caConfigMap.name }}
+              - configMap:
+                  name: {{ .caConfigMap.name | quote }}
+                  optional: true
+                  items:
+                    - key: {{ .caConfigMap.key | default "service-ca.crt" | quote }}
+                      path: ca.crt
+              {{- end }}
+        {{- end }}
+        {{- end }}
         {{- end }}

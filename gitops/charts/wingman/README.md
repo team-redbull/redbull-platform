@@ -548,6 +548,20 @@ quickLinks:
 
 A running Wingman adds all of this with `docs/upgrade/3.8-to-3.9.md`.
 
+### Other networks
+
+`networkHandoff` (ADR-0081, off by default) connects one network's Wingman to
+the main one's over the operator's metrics bridge. `export.enabled` makes
+day1 serve `GET /export/metrics` and nginx route that one path to it, behind
+`export.tokenSecret` (an existing Secret's key, never a value) when the bridge
+sends a bearer; `import.enabled` with `import.networks` (each one's `network`,
+Thanos `url`, and its reader's `tokenSecret` and `caConfigMap`, mounted at
+`/var/run/secrets/wingman/network-imports/<network>/`) makes day1 import each
+network every `import.intervalSeconds` into memory, shown read-only behind the
+top bar's switch; `import.staleAfterSeconds` is when the page calls it stale.
+`networkName` is this install's network. All of it is day1's own env, never
+the shared ConfigMap. The operator's steps: `docs/ops/networks.md`.
+
 ### Monitoring
 
 `monitoring.serviceMonitor`, `monitoring.prometheusRule` and

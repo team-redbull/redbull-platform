@@ -143,3 +143,26 @@ tests:
               summary: "Wingman components run different versions"
               description: "day1 and day2 report 2 different versions for an hour; images are moved by hand, so one was probably missed."
               runbook: docs/ops/runbook.md#wingmanversionskew
+
+  - name: an import that stops succeeding alerts after 30 minutes and ten more
+    interval: 5m
+    input_series:
+      # Succeeded at 0 and at 5m, then never again
+      - series: 'wingman_network_import_last_success_timestamp_seconds{job="wingman-day1",instance="10.0.0.1:8001",source_network="network2"}'
+        values: "0 300 300 300 300 300 300 300 300 300 300 300 300"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: WingmanNetworkImportStale
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: WingmanNetworkImportStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: wingman-day1
+              instance: "10.0.0.1:8001"
+              source_network: network2
+            exp_annotations:
+              summary: "wingman-day1 has not imported network2 for 30 minutes"
+              description: "10.0.0.1:8001 shows network2 from a copy over 30 minutes old, or holds none since it started; its page says the import is stale."
+              runbook: docs/ops/runbook.md#wingmannetworkimportstale

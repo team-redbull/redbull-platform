@@ -547,6 +547,124 @@
       },
       "additionalProperties": false
     },
+    "networkHandoff": {
+      "description": "Other networks (ADR-0081): this install's export, and the networks it imports.",
+      "type": "object",
+      "properties": {
+        "networkName": {
+          "type": "string",
+          "maxLength": 63,
+          "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"
+        },
+        "export": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "tokenSecret": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "$ref": "#/definitions/k8sName"
+                },
+                "key": {
+                  "$ref": "#/definitions/secretKey"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "import": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "intervalSeconds": {
+              "type": "number",
+              "minimum": 30,
+              "maximum": 3600
+            },
+            "staleAfterSeconds": {
+              "type": "integer",
+              "minimum": 60
+            },
+            "networks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "network": {
+                    "description": "The other network's name, as the bridge labels it: a DNS label.",
+                    "type": "string",
+                    "maxLength": 63,
+                    "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                  },
+                  "url": {
+                    "$ref": "#/definitions/httpUrl"
+                  },
+                  "mode": {
+                    "enum": [
+                      "thanos",
+                      "direct"
+                    ]
+                  },
+                  "networkLabel": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$"
+                  },
+                  "maxAgeSeconds": {
+                    "type": "integer",
+                    "minimum": 60
+                  },
+                  "timeoutSeconds": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "insecureSkipTlsVerify": {
+                    "type": "boolean"
+                  },
+                  "tokenSecret": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "$ref": "#/definitions/k8sName"
+                      },
+                      "key": {
+                        "$ref": "#/definitions/secretKey"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "caConfigMap": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "$ref": "#/definitions/k8sName"
+                      },
+                      "key": {
+                        "$ref": "#/definitions/secretKey"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "network",
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "namespace": {
       "$ref": "#/definitions/k8sName"
     },

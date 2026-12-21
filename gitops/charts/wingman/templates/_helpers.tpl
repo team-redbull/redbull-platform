@@ -170,3 +170,61 @@ capabilities:
   drop: ["ALL"]
 readOnlyRootFilesystem: true
 {{- end }}
+
+{{- /* Other networks (ADR-0081): where each import's token and CA are mounted. */}}
+{{- define "wingman.networkImportsDir" -}}
+/var/run/secrets/wingman/network-imports
+{{- end }}
+
+{{- /* NETWORK_IMPORTS as JSON, from networkHandoff.import.networks; fails the render on what
+       day1 would refuse at start, so a bad entry never leaves a pod crash-looping. */}}
+{{- define "wingman.networkImports" -}}
+{{- $nh := .Values.networkHandoff | default dict -}}
+{{- $imp := $nh.import | default dict -}}
+{{- $own := $nh.networkName | default "" | toString -}}
+{{- $dir := include "wingman.networkImportsDir" . -}}
+{{- $seen := list -}}
+{{- $out := list -}}
+{{- range $i, $n := $imp.networks | default list -}}
+{{- $name := $n.network | default "" | toString -}}
+{{- if has $name $seen -}}
+{{- fail (printf "networkHandoff.import.networks lists %q twice." $name) -}}
+{{- end -}}
+{{- if eq $name $own -}}
+{{- fail (printf "networkHandoff.import.networks imports %q, which is networkHandoff.networkName, this install's own network." $name) -}}
+{{- end -}}
+{{- $seen = append $seen $name -}}
+{{- $entry := dict "network" $name "url" ($n.url | toString) "mode" ($n.mode | default "thanos") "network_label" ($n.networkLabel | default "network") "insecure_skip_tls_verify" ($n.insecureSkipTlsVerify | default false) "max_age_seconds" (ternary $n.maxAgeSeconds 900 (hasKey $n "maxAgeSeconds") | int) -}}
+{{- if hasKey $n "timeoutSeconds" -}}
+{{- $_ := set $entry "timeout_seconds" ($n.timeoutSeconds | float64) -}}
+{{- end -}}
+{{- if and $n.tokenSecret $n.tokenSecret.name -}}
+{{- $_ := set $entry "token_file" (printf "%s/%s/token" $dir $name) -}}
+{{- end -}}
+{{- if and $n.caConfigMap $n.caConfigMap.name -}}
+{{- $_ := set $entry "ca_file" (printf "%s/%s/ca.crt" $dir $name) -}}
+{{- end -}}
+{{- $out = append $out $entry -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end }}
+
+{{- /* Whether day1 imports any network: import.enabled with at least one; enabled with none fails. */}}
+{{- define "wingman.networkImporting" -}}
+{{- $imp := (.Values.networkHandoff | default dict).import | default dict -}}
+{{- if $imp.enabled -}}
+{{- if not ($imp.networks | default list) -}}
+{{- fail "networkHandoff.import.enabled needs at least one entry in networkHandoff.import.networks." -}}
+{{- end -}}
+true
+{{- end -}}
+{{- end }}
+
+{{- /* Whether day1 has an env list of its own: server-scan's token, or other networks'
+       settings (ADR-0081, day1's alone). Empty: the Deployment renders no `env:`. */}}
+{{- define "wingman.day1HasEnv" -}}
+{{- $nh := .Values.networkHandoff | default dict -}}
+{{- if or (and .Values.serverScan .Values.serverScan.url .Values.serverScan.tokenSecret .Values.serverScan.tokenSecret.name) $nh.networkName (($nh.export | default dict).enabled) (include "wingman.networkImporting" .) -}}
+true
+{{- end -}}
+{{- end }}
