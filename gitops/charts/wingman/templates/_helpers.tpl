@@ -194,7 +194,30 @@ readOnlyRootFilesystem: true
 {{- fail (printf "networkHandoff.import.networks imports %q, which is networkHandoff.networkName, this install's own network." $name) -}}
 {{- end -}}
 {{- $seen = append $seen $name -}}
-{{- $entry := dict "network" $name "url" ($n.url | toString) "mode" ($n.mode | default "thanos") "network_label" ($n.networkLabel | default "network") "insecure_skip_tls_verify" ($n.insecureSkipTlsVerify | default false) "max_age_seconds" (ternary $n.maxAgeSeconds 900 (hasKey $n "maxAgeSeconds") | int) -}}
+{{- $mode := $n.mode | default "thanos" -}}
+{{- $entry := dict "network" $name "mode" $mode -}}
+{{- if hasKey $n "maxAgeSeconds" -}}
+{{- $_ := set $entry "max_age_seconds" ($n.maxAgeSeconds | int) -}}
+{{- end -}}
+{{- if eq $mode "file" -}}
+{{- if not $n.configMap -}}
+{{- fail (printf "networkHandoff.import.networks: %q has mode file, which needs configMap, the ConfigMap holding the carried export." $name) -}}
+{{- end -}}
+{{- if or $n.url $n.tokenSecret $n.caConfigMap -}}
+{{- fail (printf "networkHandoff.import.networks: %q has mode file, which reads no URL: drop url, tokenSecret and caConfigMap." $name) -}}
+{{- end -}}
+{{- $_ := set $entry "file" (printf "%s/%s" $dir $name) -}}
+{{- else -}}
+{{- if not $n.url -}}
+{{- fail (printf "networkHandoff.import.networks: %q has mode %s, which needs url." $name $mode) -}}
+{{- end -}}
+{{- if $n.configMap -}}
+{{- fail (printf "networkHandoff.import.networks: %q sets configMap, which is mode file's; its mode is %s." $name $mode) -}}
+{{- end -}}
+{{- $_ := set $entry "url" ($n.url | toString) -}}
+{{- $_ := set $entry "network_label" ($n.networkLabel | default "network") -}}
+{{- $_ := set $entry "insecure_skip_tls_verify" ($n.insecureSkipTlsVerify | default false) -}}
+{{- end -}}
 {{- if hasKey $n "timeoutSeconds" -}}
 {{- $_ := set $entry "timeout_seconds" ($n.timeoutSeconds | float64) -}}
 {{- end -}}

@@ -63,19 +63,19 @@ image:
 
   day1:
     repository: ghcr.io/team-redbull/wingman-day1
-    tag: "3.91.1"
+    tag: "3.92.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   day2:
     repository: ghcr.io/team-redbull/wingman-day2
-    tag: "3.91.1"
+    tag: "3.92.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   web:
     repository: ghcr.io/team-redbull/wingman-web
-    tag: "3.91.1"
+    tag: "3.92.0"
     digest: ""
     pullPolicy: IfNotPresent
 
@@ -490,6 +490,11 @@ networkHandoff:
   # NETWORK_NAME: this install's network (a DNS label), e.g. network1; empty:
   # a single-network install.
   networkName: ""
+  # NETWORK_SITE_PREFIX: what THIS network's cluster and MCE names put before
+  # the site, where its folders do not: "f" when a cluster under sites/site1/ is
+  # ocp4-prod-web-fsite1-a, so no two networks have a cluster of one name.
+  # Existing names read with or without it; new ones carry it (ADR-0014).
+  sitePrefix: ""
   export:
     # NETWORK_EXPORT_ENABLED: day1 serves GET /export/metrics and nginx routes
     # it, for the bridge to scrape at https://<route host>/export/metrics.
@@ -505,13 +510,20 @@ networkHandoff:
     # One entry per other network, rendered into NETWORK_IMPORTS (JSON):
     #   - network: network2       # required, unique, not networkName
     #     url: https://thanos-querier.openshift-monitoring.svc:9091   # required
-    #     mode: thanos            # or direct: url is the other install's /export/metrics
+    #     mode: thanos            # or direct: url is the other install's /export/metrics;
+    #                             # or file: no url, see below
     #     networkLabel: network   # the label the bridge adds
     #     maxAgeSeconds: 900      # at least 60
     #     timeoutSeconds: 60
     #     insecureSkipTlsVerify: false
     #     tokenSecret: {name: wingman-thanos-reader, key: token}            # token_file
     #     caConfigMap: {name: openshift-service-ca.crt, key: service-ca.crt} # ca_file
+    # No route between the networks: carry network2's /export/metrics page over and keep
+    # it in a ConfigMap here, under any one key, plain or gzipped (docs/ops/networks.md):
+    #   - network: network2
+    #     mode: file
+    #     configMap: network2-export
+    #     maxAgeSeconds: 86400    # how old the carried file may get (by its own build time)
     # Mounted read-only at /var/run/secrets/wingman/network-imports/<network>/.
     # The reader ServiceAccount, its cluster-monitoring-view binding and its
     # token Secret are the operator's to create (docs/ops/networks.md).

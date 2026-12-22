@@ -556,6 +556,12 @@
           "maxLength": 63,
           "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"
         },
+        "sitePrefix": {
+          "description": "What this network's cluster and MCE names put before the site, where its folders do not (f: ocp4-prod-web-fsite1-a).",
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[a-z0-9]*$"
+        },
         "export": {
           "type": "object",
           "properties": {
@@ -607,10 +613,16 @@
                     "$ref": "#/definitions/httpUrl"
                   },
                   "mode": {
+                    "description": "thanos and direct read url; file reads configMap, the other network's export page carried over by hand.",
                     "enum": [
                       "thanos",
-                      "direct"
+                      "direct",
+                      "file"
                     ]
+                  },
+                  "configMap": {
+                    "description": "Mode file: the ConfigMap whose one key is the carried export, plain or gzipped.",
+                    "$ref": "#/definitions/k8sName"
                   },
                   "networkLabel": {
                     "type": "string",
@@ -653,8 +665,7 @@
                   }
                 },
                 "required": [
-                  "network",
-                  "url"
+                  "network"
                 ],
                 "additionalProperties": false
               }

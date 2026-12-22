@@ -65,6 +65,10 @@ spec:
             - name: NETWORK_NAME
               value: {{ $nh.networkName | quote }}
             {{- end }}
+            {{- if $nh.sitePrefix }}
+            - name: NETWORK_SITE_PREFIX
+              value: {{ $nh.sitePrefix | quote }}
+            {{- end }}
             {{- if $export.enabled }}
             - name: NETWORK_EXPORT_ENABLED
               value: "true"
@@ -104,7 +108,7 @@ spec:
             {{- end }}
             {{- if include "wingman.networkImporting" . }}
             {{- range .Values.networkHandoff.import.networks }}
-            {{- if or (and .tokenSecret .tokenSecret.name) (and .caConfigMap .caConfigMap.name) }}
+            {{- if or .configMap (and .tokenSecret .tokenSecret.name) (and .caConfigMap .caConfigMap.name) }}
             - name: network-import-{{ .network }}
               mountPath: {{ include "wingman.networkImportsDir" $ }}/{{ .network }}
               readOnly: true
@@ -141,7 +145,14 @@ spec:
         {{- end }}
         {{- if include "wingman.networkImporting" . }}
         {{- range .Values.networkHandoff.import.networks }}
-        {{- if or (and .tokenSecret .tokenSecret.name) (and .caConfigMap .caConfigMap.name) }}
+        {{- if .configMap }}
+        # Another network's carried export (ADR-0081). As a directory, never a subPath, so a
+        # newer one reaches the running pod; optional, so day1 starts before the first one
+        - name: network-import-{{ .network }}
+          configMap:
+            name: {{ .configMap | quote }}
+            optional: true
+        {{- else if or (and .tokenSecret .tokenSecret.name) (and .caConfigMap .caConfigMap.name) }}
         # Another network's reader token and CA (ADR-0081), read again on each import
         - name: network-import-{{ .network }}
           projected:
