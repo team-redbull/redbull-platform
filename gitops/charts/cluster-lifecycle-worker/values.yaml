@@ -29,6 +29,13 @@ config:
   # namespace `gitlab`, whose sig projects are under the top-level `sigs` group
   # (the group Wingman's day2 reads; no `redbull` group there yet).
   day2SigRepoUrlTemplate: "https://gitlab-gitlab.apps.cluster-qcl8n.dyn.redhatworkshops.io/sigs/{sig}.git"
+  # WHICH day2 sig repos every cluster provision-cluster creates gets its folder in
+  # (sites/<site>/<env>/mces/<mce>/<cluster>/.gitkeep, after the merge): sig repo
+  # names, each once, filled into day2SigRepoUrlTemplate's {sig}. The ONLY source
+  # of them — a `day2.copy_to_sigs` key in a cluster file fails its run. Empty = no
+  # day2 registration. Read at each run's start, so a change applies to new runs.
+  # e.g. [redbull, data-eng]
+  day2Sigs: []
   # provision-cluster's LAST step, the console shortcut (go-link): the shortcuts
   # service's base URL (GET <url>/check/<name>, POST <url>/create), the
   # `username` every shortcut is created with (the service reports it back as the
