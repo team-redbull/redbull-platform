@@ -154,6 +154,10 @@ spec:
           expr: max by (namespace, kind, reported_by) (server_scan_membership_last_run_unmatched)
         - record: server_scan:membership_last_run_partial:max
           expr: max by (namespace, kind, reported_by) (server_scan_membership_last_run_partial)
+        - record: server_scan:job_last_run_partial:max
+          expr: max by (namespace, job) (server_scan_job_last_run_partial)
+        - record: server_scan:job_last_run_timestamp_seconds:max
+          expr: max by (namespace, job) (server_scan_job_last_run_timestamp_seconds)
         - record: server_scan:membership_last_run_matched_by_serial:max
           expr: max by (namespace, kind, reported_by) (server_scan_membership_last_run_matched_by_serial)
         - record: server_scan:membership_last_run_unresolved:max

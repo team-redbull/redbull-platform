@@ -4,15 +4,16 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ .Release.Name }}-collector-oneview
+  name: {{ include "collectors.fullname" . }}-collector-oneview
   labels:
-    app.kubernetes.io/name: {{ .Release.Name }}-collector-oneview
+    app.kubernetes.io/name: {{ include "collectors.fullname" . }}-collector-oneview
     {{- include "collectors.labels" . | nindent 4 }}
 spec:
   schedule: {{ $ov.schedule | quote }}
   {{- with $c.timeZone }}
   timeZone: {{ . | quote }}
   {{- end }}
+  suspend: {{ $ov.suspend | default false }}
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
@@ -52,6 +53,10 @@ spec:
                   value: {{ $ov.collectCpuThreads | quote }}
                 - name: INVENTORY_ONEVIEW_CPU_THREADS_CONCURRENCY
                   value: {{ $ov.cpuThreadsConcurrency | quote }}
+                {{- if hasKey $ov "nicLinksConcurrency" }}
+                - name: INVENTORY_ONEVIEW_NIC_LINKS_CONCURRENCY
+                  value: {{ $ov.nicLinksConcurrency | quote }}
+                {{- end }}
                 - name: INVENTORY_ONEVIEW_API_VERSION
                   value: {{ $ov.apiVersion | quote }}
                 - name: INVENTORY_ONEVIEW_PAGE_SIZE
@@ -64,6 +69,10 @@ spec:
                     name: {{ include "collectors.configMapName" . }}
                 - secretRef:
                     name: {{ include "collectors.credentialsSecretName" . }}
+                {{- with include "collectors.authSecretName" . }}
+                - secretRef:
+                    name: {{ . }}
+                {{- end }}
               resources:
                 {{- toYaml $ov.resources | nindent 16 }}
               securityContext:

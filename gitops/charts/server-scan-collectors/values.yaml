@@ -31,6 +31,13 @@
 # mounts for its live recheck once it runs a release with server-scan#18. As
 # before the split, the only collector on is `fake`: no vendor hardware here.
 
+# Object-name prefix instead of the release name. Set it to the server-scan
+# release's own name (`server-scan`) on a hub release called
+# `server-scan-collectors`, so the CronJobs are `server-scan-collector-<vendor>`
+# and adopt the ones the platform chart deployed instead of doubling the name
+# (ADR-0060). Leave it unset for a per-KubeVirt release.
+# fullnameOverride: server-scan
+
 image:
   repository: ghcr.io/team-redbull/server-scan-api
   # Blank means the chart's appVersion. Never `latest` (the server-scan
@@ -39,7 +46,7 @@ image:
   # OVERRIDE: bumped by hand, never by CI, and only after
   # gitops/charts/server-scan's own tag (and appVersion in Chart.yaml with it).
   # 5.0.0 is the first release with this chart (team-redbull/server-scan#18).
-  tag: "5.0.0"
+  tag: "9.0.0"
   pullPolicy: IfNotPresent
 
 # Labels every CronJob `server-scan.io/triggerable: "true"`, which is what
@@ -76,6 +83,26 @@ db:
   # server-scan chart's db.dbName: both write into the same database.
   # server-scan's values leave it unset, so its default `server-scan` applies.
   dbName: server-scan
+  # INVENTORY_REDIS_URI, rendered only when set (a collector run never opens
+  # Redis): a literal URL, or the key of a Secret named by redisUriSecretName
+  # (the hub shape: the server-scan release's Secret, e.g.
+  # `server-scan-bundled-db`). Set it only to keep a deployed CronJob's env
+  # identical on adoption; a KubeVirt release with no Redis leaves both blank.
+  redisUri: ""
+  redisUriSecretName: ""
+  redisUriKey: redis-uri
+
+# The server-scan release's auth Secret (`<release>-auth-credentials`), mounted
+# into every CronJob's envFrom when named. Inert for a collector (it never
+# authenticates anyone), but a hub release that consumes the API's ConfigMap
+# sets it so the spec matches the deployed one, and then
+# INVENTORY_AUTH_ENABLED and INVENTORY_MONGO_DB come from that ConfigMap
+# instead of being pinned here. Blank (the default, and a KubeVirt release)
+# keeps both pinned and mounts nothing. If the consumed ConfigMap says
+# auth.enabled=true, this MUST be set, or the image's production guard
+# sees auth enabled with no session secret and the CronJob crash-loops.
+auth:
+  existingSecret: ""
 
 # What a collector run reads besides the database: how a server's site is
 # derived at ingest, the GPU VRAM overrides, and the log level. The API-only
@@ -194,6 +221,8 @@ collectors:
     # Every 3 hours (2026-10-04; was 6). With epoch "0" nothing about the data changes between
     # runs — the point is a fresh `last_seen_at` and a live audit trail.
     schedule: "0 */3 * * *"
+    # true pauses this CronJob without deleting it (no new runs; history and a running Job stay).
+    suspend: false
     backoffLimit: 1
     activeDeadlineSeconds: 1800
     resources:
@@ -239,7 +268,7 @@ collectors:
     password: ""
 
     # How many domains to collect concurrently. Each domain costs a login
-    # plus 13 queries no matter how many servers it holds
+    # plus 17 queries no matter how many servers it holds
     # (docs/adr/0014-ucs-central-multi-domain-collector.md), and domains
     # are independent, so this bounds wall-clock time without bounding
     # what gets collected.
@@ -253,6 +282,7 @@ collectors:
     # opens a session against every collected domain, so it is also the
     # more expensive job on both sides of the wire.
     schedule: "0 */3 * * *"
+    suspend: false
     backoffLimit: 1
     # Generous: one run covers every domain, several at a time.
     activeDeadlineSeconds: 1800
@@ -304,7 +334,8 @@ collectors:
     # 1, not 0: a ConfigMap mount can lag at pod start and read as
     # "inventory absent", and with no retry that loses a whole collection
     # cycle. The retry-sprays-credentials risk that argues for 0 is
-    # already covered by the credential breaker and the failure budget.
+    # small: a rejected login is a stub with exit 0, so it is not retried
+    # (the credential breaker is gone, ADR-0016 2026-09-12).
     #
     # NOTE: exit 3 (PARTIAL) is the NORMAL outcome for a fleet of
     # independent BMCs, so this Job will be red routinely and by design.
@@ -347,6 +378,8 @@ collectors:
     # "vendorId:deviceId:Model Name", comma-separated. Same comma-splitting
     # gotcha as config.sites applies to `--set` on the command line.
     pcieGpuModels: ""
+    # PCIeDevice reads at once per BMC, for this and the OpenManage collector; 1 if a BMC struggles.
+    pcieGpuConcurrency: 3
 
     tls:
       # ConfigMap with a `ca-bundle.crt` key. Empty means the image's
@@ -474,6 +507,10 @@ collectors:
     collectCpuThreads: true
     cpuThreadsConcurrency: 8
 
+    # /networkAdapters, the only source of NIC link state (UP/DOWN), is always
+    # read (no off switch); this is how many servers are read at once.
+    nicLinksConcurrency: 8
+
     # Optional per-call timeout (seconds) for OneView requests, used by this CronJob. Unset
     # keeps the shared 15 s default (INVENTORY_COLLECTOR_CONNECT_TIMEOUT_SECONDS). Not
     # activeDeadlineSeconds: that bounds the whole job, not one call. The API's live
@@ -498,6 +535,7 @@ collectors:
     # appliance, so the wire cost would support more often than this if
     # a future need for tighter freshness ever outweighs the uniformity.
     schedule: "0 */3 * * *"
+    suspend: false
     backoffLimit: 1
     activeDeadlineSeconds: 3600
     resources:
@@ -529,6 +567,7 @@ collectors:
     # The facade blocks an IP after 10 failed logins in 5 minutes; a rejected
     # login is never retried and fails the run (exit 1).
     schedule: "0 */3 * * *"
+    suspend: false
     backoffLimit: 1
     activeDeadlineSeconds: 2400
     # VMs read at once. Each PVC-backed disk costs the facade one live API GET
@@ -608,6 +647,7 @@ collectors:
     # requests against embedded hardware that degrades when polled, so
     # this one specifically should not go tighter even if others do.
     schedule: "0 */3 * * *"
+    suspend: false
     backoffLimit: 1
     # Generous: one run sweeps the whole Dell estate a batch of BMCs at a
     # time. Keep it above redfish's runBudgetSeconds so the in-process
@@ -689,6 +729,7 @@ collectors:
     # more often than this — unlike the per-BMC Redfish sweep, which
     # genuinely must not be scheduled tighter.
     schedule: "0 */3 * * *"
+    suspend: false
     backoffLimit: 1
 
     # In-process budget, so a throttled run ends with a summary naming
@@ -706,3 +747,16 @@ collectors:
         # with the fleet — the one collector whose memory does. `$select`
         # keeps them to mapped fields only; 1Gi covers ~10,000 servers.
         memory: 1Gi
+
+# The warranty lookup for a server a collector creates (ADR-0070); the monthly sync is
+# server-scan's. Self-contained, nothing read from the server-scan release: set mongoUri
+# (rendered into <fullname>-collector-warranty-db) or name a Secret in this namespace with
+# existingSecret (the hub may reuse server-scan's `server-scan-warranty-db`). Neither = off,
+# and a new server gets its warranty at the next sync or "Fetch now". A KubeVirt release
+# needs nothing: VMs have no warranty.
+warranty:
+  mongoUri: ""
+  existingSecret: ""
+  existingSecretKey: mongo-uri
+  database: MongoDB-Nitur
+  collection: warranty-excel-new
