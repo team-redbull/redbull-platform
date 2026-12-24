@@ -46,7 +46,7 @@ image:
   # OVERRIDE: bumped by hand, never by CI, and only after
   # gitops/charts/server-scan's own tag (and appVersion in Chart.yaml with it).
   # 5.0.0 is the first release with this chart (team-redbull/server-scan#18).
-  tag: "9.0.0"
+  tag: "9.1.0"
   pullPolicy: IfNotPresent
 
 # Labels every CronJob `server-scan.io/triggerable: "true"`, which is what

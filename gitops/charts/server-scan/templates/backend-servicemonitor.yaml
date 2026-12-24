@@ -23,4 +23,17 @@ spec:
     - port: http
       path: /metrics
       interval: {{ .Values.metrics.serviceMonitor.interval }}
+    {{- /*
+    The per-server power gauges (ADR-0087) change once per collector run, so they are scraped
+    on their own, slower. `powerInterval` is read with `default`: redbull-platform's values.yaml
+    predates it. Keep it at or under 2m: a gap longer than Prometheus' 5m lookback makes the
+    series vanish from instant queries. `endpoint` is renamed so this target's `up` and
+    `scrape_*` series do not collide with the one above (same port name, same labels).
+    */}}
+    - port: http
+      path: /metrics/power
+      interval: {{ .Values.metrics.serviceMonitor.powerInterval | default "2m" }}
+      relabelings:
+        - targetLabel: endpoint
+          replacement: power
 {{- end }}

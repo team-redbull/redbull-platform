@@ -185,6 +185,27 @@ spec:
         - record: server_scan:membership_run_silent_seconds
           expr: time() - max by (namespace, kind, reported_by) (server_scan_membership_last_run_timestamp_seconds)
 
+    # The per-server power gauges (ADR-0087). Every API replica exports each one, so `:max` collapses
+    # the pod copies (half the series for every panel that reads them); `:avg1h` is the hourly
+    # average the 30-day panels average again (720 points a server instead of 86,400 raw samples).
+    # Rules do not backfill: the 30-day panels fill as this group's history grows.
+    - name: server-scan.power.rules
+      interval: 2m
+      rules:
+        - record: server_scan:server_power_watts:max
+          expr: max by (namespace, server, site, cluster) (server_scan_server_power_watts)
+        - record: server_scan:server_power_min_watts:max
+          expr: max by (namespace, server, site, cluster) (server_scan_server_power_min_watts)
+        - record: server_scan:server_power_avg_watts:max
+          expr: max by (namespace, server, site, cluster) (server_scan_server_power_avg_watts)
+        - record: server_scan:server_power_max_watts:max
+          expr: max by (namespace, server, site, cluster) (server_scan_server_power_max_watts)
+    - name: server-scan.power.hourly
+      interval: 1h
+      rules:
+        - record: server_scan:server_power_watts:avg1h
+          expr: max by (namespace, server, site, cluster) (avg_over_time(server_scan_server_power_watts[1h]))
+
     # Login and external-dependency calls (ADR-0042). Unlike the fleet gauges these are per-request
     # counters and histograms, so they are SUMMED across replicas, not `max`ed. `outcome` values
     # that are not failures: ok, invalid_credentials (a wrong password), verified, not_found,
