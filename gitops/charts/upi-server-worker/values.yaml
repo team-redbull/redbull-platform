@@ -2,24 +2,20 @@
 # The worker polls upi-server-activity-<upiCluster>; any other spelling polls a
 # queue no run sends to.
 upiCluster: ""
-
 image:
   repository: ghcr.io/team-redbull/upi-server-worker
-  tag: ""            # defaults to the chart's appVersion
+  tag: "v1.0.0" # defaults to the chart's appVersion
   pullPolicy: IfNotPresent
 imagePullSecrets: []
-
 temporal:
-  host: ""           # REQUIRED, host:port of the hub's Temporal frontend (its Route, TLS)
+  host: "" # REQUIRED, host:port of the hub's Temporal frontend (its Route, TLS)
   namespace: default # the TEMPORAL namespace; must match the hub
   tls:
     enabled: false
-    serverName: ""   # defaults to the host part of `host`
+    serverName: "" # defaults to the host part of `host`
     caCert: ""
-
 serverScan:
-  url: ""            # REQUIRED, e.g. https://server-scan.apps.hub.example.net
-
+  url: "" # REQUIRED, e.g. https://server-scan.apps.hub.example.net
 # An EXISTING Secret (nothing secret in Git) with SERVER_SCAN_API_TOKEN (ADMIN:
 # the allocation locks the server) and the BMC credentials per vendor the
 # cluster's servers need: DELL_BMC_USERNAME/_PASSWORD, HP_BMC_USERNAME/_PASSWORD,
@@ -29,7 +25,6 @@ serverScan:
 # not `admin`, a role with those rights).
 credentials:
   existingSecret: upi-server-credentials
-
 iso:
   # The volume the worker builds ISOs into and the nginx sidecar serves.
   storageSize: 50Gi
@@ -38,16 +33,14 @@ iso:
   baseUrl: ""
   route:
     enabled: true
-    host: ""         # e.g. upi-isos.apps.<cluster>.<domain>; empty lets the router pick one
+    host: "" # e.g. upi-isos.apps.<cluster>.<domain>; empty lets the router pick one
   nginxImage: registry.access.redhat.com/ubi9/nginx-124:latest
-
 nodeImage:
   # Optional: an existing Secret with a `.dockerconfigjson` key — the runbook's
   # `--registry-config` — mounted for `oc adm node-image create`.
   registryConfigSecret: ""
   insecure: false
   defaultRootDevice: /dev/sda
-
 # boot-from-iso's UCS path: a UCS-managed Cisco server (IPMI, no Redfish) booted
 # over its KVM. Off by default — only a cluster with such servers turns it on;
 # without it a Cisco server's boot fails BmcCredentialsMissingError. On, it adds
@@ -108,7 +101,6 @@ ucs:
         memory: 1Gi
       limits:
         memory: 4Gi
-
 rbac:
   create: true
   # `oc adm node-image create` creates a namespace and a pod in the cluster to
@@ -117,11 +109,9 @@ rbac:
   # false grants only the Node and CSR verbs the worker itself uses (README) —
   # then node-image fails until you grant the rest.
   clusterAdmin: true
-
 serviceAccount:
   create: true
   name: ""
-
 # ONE replica: the ISO a worker builds is on the volume its own nginx serves, and
 # a KVM session lives in this pod's browser.
 resources:
