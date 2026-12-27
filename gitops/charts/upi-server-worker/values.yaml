@@ -4,7 +4,7 @@
 upiCluster: ""
 image:
   repository: ghcr.io/team-redbull/upi-server-worker
-  tag: "v1.0.1" # defaults to the chart's appVersion
+  tag: "v1.0.2" # defaults to the chart's appVersion
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 temporal:
