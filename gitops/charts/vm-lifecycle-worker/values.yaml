@@ -45,7 +45,7 @@ replicaCount: 2
 image:
   # Disconnected production: the mirror of ghcr.io/team-redbull/vm-lifecycle-worker.
   repository: ghcr.io/team-redbull/vm-lifecycle-worker
-  tag: "v1.0.20" # defaults to the chart's appVersion
+  tag: "v1.0.21" # defaults to the chart's appVersion
   pullPolicy: IfNotPresent
 # The hub's Temporal frontend, as reachable FROM THIS KV CLUSTER: the TLS Route
 # that exposes the frontend across clusters (the one server-lifecycle-worker's
