@@ -49,6 +49,17 @@ data:
   {{- fail "day1.addServers.enabled needs workflows.url: adding servers starts the add-server-to-mce workflow there" }}
   {{- end }}
   DAY1_ADD_SERVERS: {{ if and .Values.day1.addServers .Values.day1.addServers.enabled }}"true"{{ else }}"false"{{ end }}
+  # Creating an MCE (create-upi-cluster) and adding a node to one
+  # (add-server-to-upi), ADR-0082: each needs workflows.url. Off for values kept
+  # from a release before them.
+  {{- if and .Values.day1.createMces .Values.day1.createMces.enabled (not (and .Values.workflows .Values.workflows.url)) }}
+  {{- fail "day1.createMces.enabled needs workflows.url: a create starts the create-upi-cluster workflow there" }}
+  {{- end }}
+  DAY1_CREATE_MCES: {{ if and .Values.day1.createMces .Values.day1.createMces.enabled }}"true"{{ else }}"false"{{ end }}
+  {{- if and .Values.day1.addMceNodes .Values.day1.addMceNodes.enabled (not (and .Values.workflows .Values.workflows.url)) }}
+  {{- fail "day1.addMceNodes.enabled needs workflows.url: a node starts the add-server-to-upi workflow there" }}
+  {{- end }}
+  DAY1_ADD_MCE_NODES: {{ if and .Values.day1.addMceNodes .Values.day1.addMceNodes.enabled }}"true"{{ else }}"false"{{ end }}
   # Scaling NodePools through update-nodepool (ADR-0062): on by default since
   # 3.53.0 wherever workflows.url is set (values kept from a release before it
   # included), and off without it (environment: development only), with no

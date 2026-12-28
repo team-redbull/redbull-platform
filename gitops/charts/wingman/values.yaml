@@ -63,19 +63,19 @@ image:
 
   day1:
     repository: ghcr.io/team-redbull/wingman-day1
-    tag: "3.94.1"
+    tag: "3.95.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   day2:
     repository: ghcr.io/team-redbull/wingman-day2
-    tag: "3.94.1"
+    tag: "3.95.0"
     digest: ""
     pullPolicy: IfNotPresent
 
   web:
     repository: ghcr.io/team-redbull/wingman-web
-    tag: "3.94.1"
+    tag: "3.95.0"
     digest: ""
     pullPolicy: IfNotPresent
 
@@ -152,6 +152,19 @@ day1:
   # (clusterStatus.enabled) is not needed: the InfraEnv is picked or typed, and
   # the workflow checks the MCE has it. Off, admins see the button disabled.
   addServers:
+    enabled: false
+  # Create MCE on Customer MCEs (ADR-0082): starts the platform's
+  # create-upi-cluster workflow, which builds the cluster (VMs on vSphere) and
+  # opens the day1 merge request a person merges. Needs workflows.url and an
+  # orchestrator that has the workflow; without it a create says so and starts
+  # nothing. The workflow must read the same day1 repo as Wingman. Off, admins
+  # see the button disabled with the reason.
+  createMces:
+    enabled: false
+  # A node for an MCE or a seed itself (ADR-0082): starts the platform's
+  # add-server-to-upi workflow for one named server. Needs workflows.url and
+  # serverScan.url, and an orchestrator that has the workflow.
+  addMceNodes:
     enabled: false
   # Scaling NodePools through the platform's update-nodepool workflow (ADR-0062):
   # an admin's Scale on the cluster page's Nodes tab starts it for one NodePool

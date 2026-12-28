@@ -127,6 +127,26 @@
           },
           "additionalProperties": false
         },
+        "createMces": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Create an MCE through create-upi-cluster (ADR-0082); needs workflows.url"
+            }
+          },
+          "additionalProperties": false
+        },
+        "addMceNodes": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Add a node to an MCE or a seed through add-server-to-upi (ADR-0082); needs workflows.url"
+            }
+          },
+          "additionalProperties": false
+        },
         "scaleNodepools": {
           "type": "object",
           "properties": {
